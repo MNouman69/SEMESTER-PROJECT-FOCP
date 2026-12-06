@@ -59,6 +59,26 @@ string hash_transaction(transactions T)   // Making a general case so that it ca
 		+ "|" + to_string(T.fee) + "|" + to_string(T.timestamp);  
 	return compute_hash(text);     // Hash this text so we can detect any tampering  
 }
+
+// Creating a temporary block structure
+struct block
+{
+	int index;                    // Block number
+	long long timestamp;         // Time when block was made
+	string previous_hash;       // Hash of the block before this one
+	string merkle_root;       // One hash that represents all transactions in this block 
+	long long nonce;         // If any hash is mismatched then we use this to find a number to valid our hash it is a number that miners change to find a valid hash
+	int difficulty;          // How many zeros hash must starts with like for Difficulty-2 : Two
+};
+
+// Giving hash to one block 
+string hash_block(block B)
+{
+	string text;
+	text = to_string(B.index) + "|" + to_string(B.timestamp) + "|" + B.previous_hash + "|" + B.merkle_root + "|"
+		+ to_string(B.nonce) + "|" + to_string(B.difficulty);    // Converting any digits to string and then adding with | in between every attribute to differ them from each other
+	return compute_hash(text);   // Hash the joined text and give the result back
+}
 int main()
 {
 	cout << "Donate 500: " << compute_hash("Donate 500") << endl;
@@ -72,7 +92,27 @@ int main()
 
 	cout << "Original Hash: " << hash_transaction(T1);     // Hash of the original transaction
 	T1.amount = 1501;                 // Someone changed our transaction amount
-	cout << "\nAfter just a one increment in amount: " << hash_transaction(T1);  // Our hash looks completely different: Tampering caught
+	cout << "\nAfter just a one increment in amount: " << hash_transaction(T1) << endl;  // Our hash looks completely different: Tampering caught
+	
+	// Creating a Block B1 for testing
+	block B1;
+	B1.index = 1;
+	B1.timestamp = 1200;
+	B1.previous_hash = "0000a1b2c3d4e5f6";   
+	B1.merkle_root = "ea90a20b9790d98c";
+	B1.nonce = 0;
+	B1.difficulty = 2;
+	// Testing our sample output
+	cout << "Block hash, nonce 0: " << hash_block(B1) << endl;
+	B1.nonce = 1;         // Miner tries next nonce
+	cout << "Block hash, nonce 1: " << hash_block(B1) << endl;
+	   
+	
+	
+	
+	
+	
+	
 	cout << "\n\n";
 	return 0;
 }
