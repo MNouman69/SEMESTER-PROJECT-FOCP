@@ -1,0 +1,260 @@
+#include<iostream>
+#include<string>
+using namespace std;
+const int team_seed = 589719 + 593630 + 585476;
+
+unsigned  long long compute_seal(string text, int team_seed)
+{
+	unsigned long long  seal = team_seed;
+	for (int i = 0; i < text.length(); i++)
+	{
+		unsigned char ascii = text[i];   // To avoid negative value
+		seal = (((seal ^ ascii) * 16777619) + 12345675);
+		seal = seal ^ (seal >> 29);
+	}
+	seal = ((seal ^ 12345) * 1099511628211);
+	seal = seal ^ (seal >> 32);
+	seal = seal * (((0xabcdef234345ULL) * 589719 * 593630 * 585476) | 1ULL);   // To change leftmost bits too, ULL means unsigned long long which is used to avoid over flow
+	seal = seal ^ (seal >> 33);
+	return seal;
+}
+
+// Creating a function to convert our seal to hexadecimal values
+string  to_hexadecimal(unsigned long long x)
+{
+	string digits = "0123456789abcdef";   // lookup table : the symbol at each position from 0 to 15
+	string result = "";                  // Digits or Characters are stored here
+	for (int i = 0; i < 16; i++)        // Loop for each hex digit (0-15)
+	{
+		result = digits[x % 16] + result;    // x % 16 = last digit as a number (0 to 15), digits[] will give number at any position from 0-15 (e.g 13 becomes 'd')
+
+
+		x /= 16;      //Remove the digit we just stored
+	}
+	return result;      // Exactly 16 digits
+}
+
+// Gives the hash of any text as 16-character hex text so we combine our above two functions
+string compute_hash(string text)
+{
+	return to_hexadecimal(compute_seal(text, team_seed));
+}
+  
+// Creating a transaction structure
+struct transactions
+{
+	int transaction_id;            // Transaction number
+	string sender;                // Address of sender
+	string receiver;             // Address of receiver
+	long long amount;           // Amount can be a huge one so we use this datatype
+	long long fee;             // The small payment that goes to the miner
+	long long timestamp;	  // The time transaction was made: stored as a number
+};  
+
+// Giving hash to the transaction 
+string hash_transaction(transactions T)   // Making a general case so that it can be used by all transactions
+{
+	// We have used | to stop these attributes from merging with each other
+	string text = to_string(T.transaction_id) + "|" + T.sender + "|" + T.receiver + "|" + to_string(T.amount)
+		+ "|" + to_string(T.fee) + "|" + to_string(T.timestamp);  
+	return compute_hash(text);     // Hash this text so we can detect any tampering  
+}
+
+// Creating a temporary block structure
+struct block
+{
+	int index;                    // Block number
+	long long timestamp;         // Time when block was made
+	string previous_hash;       // Hash of the block before this one
+	string merkle_root;        // One hash that represents all transactions in this block 
+	long long nonce;          /* If any hash is mismatched then we use this to find a number to valid our hash
+	                            it is a number that miners change to find a valid hash.A nonce is just a guess in short */
+	int difficulty;          // How many zeros hash must starts with like for Difficulty-2 : Two
+	string team_name;       // Used for only genesis block so that when it changes then whole chain gets affected
+	string members;        //  Used for only genesis block that stores all members full names
+	string message;       //   Used for genesis block for our project theme or message
+};
+
+// Giving hash to one block 
+string hash_block(block B)
+{
+	string text;
+	text = to_string(B.index) + "|" + to_string(B.timestamp) + "|" + B.previous_hash + "|" + B.merkle_root + "|"
+		+ to_string(B.nonce) + "|" + to_string(B.difficulty);    // Converting any digits to string and then adding with | in between every attribute to differ them from each other
+	// Now we create a hash for our genesis block which is at index 0
+	if (B.index == 0)
+	{
+		text = text + "|" + B.team_name + "|" + B.members + "|" + B.message ;
+	}
+	
+	return compute_hash(text);   // Hash the joined text and give the result back
+}
+
+// Creating a merkle root function
+const int max_transactions = 100;  // Maximum transactions we handle in our one block 
+// Give one merkle root from an array of transaction hashes 
+string merkle_root(string hashes[], int count)
+{
+	if (count == 0)
+	{
+		return compute_hash(""); // No transactions:  So we make a hash of empty text 
+	}
+	string list[max_transactions + 1];  // Doing plus one to handle odd ones like for lets say 3 hashes we need to pair last one with itself
+	// Copying hashes to lists so we perform our operations on lists rather on hashes so original array of hashes remain unchanged
+	for (int i = 0; i < count; i++)
+	{
+		list[i] = hashes[i];
+	}
+	// Repeat until we get only one hash that is called merkle root
+	while (count > 1)
+	{
+		// In case count is odd so last hash does not have any hash to pair with so we pair it with itself
+		if (count % 2 != 0)
+		{
+			list[count] = list[count - 1];   // Lets say count is 3 so we make hash at index 3 to be hash at index 2 which is last one and in this way we pair last one with itself 
+			count++;   // To make it even and like now there is one more hash so we increase count too to pair them 		
+		}
+		// Now for even count we will pair each with its neighbour like so first pair will go to 0 index and then second to 1 and so on
+		for (int i = 0; i < count; i += 2)   // Increasing i by 2 because we are pairing 
+		{
+			list[i / 2] = compute_hash(list[i] + list[i + 1]);
+			// Each pair has become one hash now so we are left with half hashes now 
+			
+		}
+		
+		count = count / 2;   // We have made two hashes as one now so we will make count half too in order to run our while loop again if count is > 1
+
+	}
+	// After our operations we are left with only one hash that is merkle root so we return it after loop
+	return list[0];   // It will be at index 0
+}
+
+block createGenesisBlock()
+{
+	block genesis;
+
+	genesis.index = 0;
+	genesis.timestamp = 20261203000000LL;
+	genesis.previous_hash = "0000000000000000";
+	genesis.merkle_root = compute_hash("");
+	genesis.nonce = 0;
+	genesis.difficulty = 3;
+
+	genesis.team_name = "KhairChain";
+
+	genesis.members = "Muhammad Nouman Khan, Manal Mahfooz Raja, Raheel Khan";
+
+	genesis.message = "Every act of giving, sealed forever.";
+
+	// Find a nonce that satisfies difficulty 3
+	string seal = hash_block(genesis);
+
+	while (seal.substr(0, 3) != "000")
+	{
+		genesis.nonce++;
+		seal = hash_block(genesis);
+	}
+
+	return genesis;
+}
+
+
+void displayGenesisBlock(block genesis)
+{
+	cout << "\n       KHAIRCHAIN GENESIS BLOCK       \n";
+
+	cout << "Block Index: " << genesis.index << endl;
+	cout << "Team Name: " << genesis.team_name << endl;
+	cout << "Members: " << genesis.members << endl;
+	cout << "Message: " << genesis.message << endl;
+
+	cout << "Timestamp: 2026-12-03 00:00:00" << endl;
+	cout << "Previous Hash: " << genesis.previous_hash << endl;
+	cout << "Seed: " << team_seed << endl;
+	cout << "Difficulty: " << genesis.difficulty
+		<< " leading zeros" << endl;
+	cout << "Nonce: " << genesis.nonce << endl;
+	cout << "Block Seal: " << hash_block(genesis) << endl;
+}
+
+int main()
+{
+	cout << "Donate 500: " << compute_hash("Donate 500") << endl;
+	cout << "Donate 501: " << compute_hash("Donate 501") << endl;
+	cout << "donate 500: " << compute_hash("donate 500") << endl;
+
+	// To use transaction structure
+	transactions T1;
+	T1 = { 1,"Donald Trump", "Joe Biden", 1500, 150, 140000000 };
+	cout << T1.sender << " sends an amount of " << T1.amount << " to " << T1.receiver << endl;
+
+	cout << "Original Hash: " << hash_transaction(T1);     // Hash of the original transaction
+	T1.amount = 1501;                 // Someone changed our transaction amount
+	cout << "\nAfter just a one increment in amount: " << hash_transaction(T1) << endl;  // Our hash looks completely different: Tampering caught
+	
+	// Creating a Block B1 for testing
+	block B1;
+	// Another way of assigning values to structure objects
+	B1.index = 1;
+	B1.timestamp = 1200;
+	B1.previous_hash = "0000a1b2c3d4e5f6";   
+	B1.merkle_root = "ea90a20b9790d98c";
+	B1.nonce = 0;     
+	B1.difficulty = 2;
+	// Testing our sample output
+	cout << "Block hash, nonce 0: " << hash_block(B1) << endl;
+	B1.nonce = 1;         // Miner tries next nonce
+	cout << "Block hash, nonce 1: " << hash_block(B1) << endl;
+	   
+	// Testing merkle root by creating some transactions
+	transactions A;   
+	A.transaction_id = 1;
+	A.sender = "Ronaldo";
+	A.receiver = "Messi";
+	A.amount = 5000;
+	A.fee = 10;
+	A.timestamp = 1000;
+
+	transactions B;
+	B.transaction_id = 2;
+	B.sender = "Starc";
+	B.receiver = "Cummins";
+	B.amount = 6000;
+	B.fee = 20;
+	B.timestamp = 1001;
+
+	transactions C;
+	C.transaction_id = 3;
+	C.sender = "Alan Walker";
+	C.receiver = "Bryce Savage";
+	C.amount = 8000;
+	C.fee = 50;
+	C.timestamp = 1002;
+
+	// Making these into an array to store their hashes
+	string hashes[3] = { hash_transaction(A), hash_transaction(B), hash_transaction(C) };
+	// No transaction at count = 0 so root is hash of empty text
+	cout << "\nMerkle root of 0 transactions: " << merkle_root(hashes, 0) << endl;   
+	// At count 1 there is A transaction so root is equal to the hash of A transaction
+	cout << "\nMerkle root of 1 transactions: " << merkle_root(hashes, 1) << endl;   
+	/* At count 2 there are 2 transactions A & B which is even so they pair with one and we compute
+	its merkle root by adding their hashes and then computing root */
+	cout << "\nMerkle root of 2 transactions: " << merkle_root(hashes, 2) << endl; 
+	// At count 3 there are 3 transactions A,B & C so count is odd so we pair C with itself and got 2 pairs then we make them as single pair and compute merkle root 
+	cout << "\nMerkle root of 3 transactions: " << merkle_root(hashes, 3) << endl; 
+
+	C.amount = 10000;  // Someone changed amount of 3rd transaction
+	hashes[2] = hash_transaction(C);   // C hash changes so its merkle root also changes
+	cout << "\nMerkle root of 3 transactions after change: " << merkle_root(hashes, 3) << endl;
+	
+	// Testing our genesis block
+	block test_genesis = createGenesisBlock();      // Making a block for our testing purpose 
+	displayGenesisBlock(test_genesis);             // Using our defined function to print it
+	test_genesis.message = "Every act of giving, sealed forever!";   // Changing just last character
+	displayGenesisBlock(test_genesis);           // Using our defined function to print updated message too and it will change our our genesis block which will then affect whole chain 
+	
+	
+	cout << "\n\n";
+
+	return 0;
+}
