@@ -11,6 +11,7 @@ struct blockchain
 	int chain_length;          // How many blocks are in the chain
 	int current_difficulty;   // Zeros the hash needs right now
 	long long mining_reward; // Coins given to the miner for each block
+    long long total_supply;  // Coins created so far
 };
 
 // Puts the chain in an empty, valid state
@@ -21,6 +22,7 @@ void initChain(blockchain& chain, int difficulty, long long reward)
 	chain.chain_length = 0;
 	chain.current_difficulty = difficulty;
 	chain.mining_reward = reward;
+	chain.total_supply = 0;
 }
 
 // Makes the genesis block on the heap and puts it first in the chain
