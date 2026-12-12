@@ -9,6 +9,16 @@ struct transactions {
     int fee;
 };
 
+int readNumber() {
+    int x;
+    while (!(cin >> x)) {          // fails if letters are typed
+        cin.clear();               // reset cin after the error
+        cin.ignore(1000, '\n');    // throw away the bad input
+        cout << "Please type a number: ";
+    }
+    cin.ignore(1000, '\n');        // throw away anything left on the line
+    return x;
+}
 int main() {
     int choice = -1;
 
@@ -20,7 +30,7 @@ int main() {
         cout << "\n2. Show waiting payments";
         cout << "\n0. Exit";
         cout << "\nEnter choice: ";
-        cin >> choice;
+        choice = readNumber();
 
         if (choice == 1)
         {
@@ -32,9 +42,9 @@ int main() {
             cout << "Send to: ";
             getline(cin >> ws, to);
             cout << "Amount: ";
-            cin >> amount;
+            amount = readNumber();
             cout << "Fee: ";
-            cin >> fee;
+            fee = readNumber();
 
             if (from == to)
                 cout << "You cannot send money to yourself\n";
