@@ -43,21 +43,30 @@ string compute_hash(string text)
 // Creating a transaction structure
 struct transactions
 {
-	int transaction_id;            // Transaction number
-	string sender;                // Address of sender
-	string receiver;             // Address of receiver
-	long long amount;           // Amount can be a huge one so we use this datatype
-	long long fee;             // The small payment that goes to the miner
-	long long timestamp;	  // The time transaction was made: stored as a number
+	int transaction_id;                 // Transaction number
+	string sender;                     // Address of sender
+	string receiver;                  // Address of receiver
+	long long amount;                // Amount can be a huge one so we use this datatype
+	long long fee;                  // The small payment that goes to the miner
+	long long timestamp;	       // The time transaction was made: stored as a number
+	unsigned long long signature; // Used when sender signs any transaction
 };  
 
-// Giving hash to the transaction 
+// Merkle root takes transaction hash as text so giving hash as text to the transaction 
 string hash_transaction(transactions T)   // Making a general case so that it can be used by all transactions
 {
 	// We have used | to stop these attributes from merging with each other
 	string text = to_string(T.transaction_id) + "|" + T.sender + "|" + T.receiver + "|" + to_string(T.amount)
 		+ "|" + to_string(T.fee) + "|" + to_string(T.timestamp);  
 	return compute_hash(text);     // Hash this text so we can detect any tampering  
+}
+
+// Making another hash for signing because this is maths part and it takes transaction hash as number
+unsigned long long hash_transaction_number(transactions T, unsigned long long modulus)
+{
+	string text = to_string(T.transaction_id) + "|" + T.sender + "|" + T.receiver + "|" + to_string(T.amount)
+		+ "|" + to_string(T.fee) + "|" + to_string(T.timestamp);
+	return compute_seal(text, team_seed) % modulus;     // % modulus keeps the number smaller than modulus
 }
 
 // Creating a temporary block structure
@@ -217,6 +226,29 @@ wallet create_wallet(string name, unsigned long long first_start, unsigned long 
 	wallet_creation.balance = 0;   // Initially our balance is zero
 	return wallet_creation;
 }
+// Sender signs the transaction with a private key
+unsigned long long sign_transaction(transactions T, wallet W)
+{
+	// For signing transaction we use wallet senders private key and modulus
+	unsigned long long fingerprint = hash_transaction_number(T, W.modulus);  // Gives transactions as number that is our fingerprint
+	return modular_power(fingerprint, W.private_key, W.modulus);  // Locking our transaction with private key so it is secured
+}
+
+// Now verifying any transaction by its signatures
+bool verify_transaction(transactions T, unsigned long long public_key, unsigned long long modulus)
+{
+	unsigned long long fingerprint = hash_transaction_number(T, modulus);     // Making our fingerprint again to compare
+	unsigned long long unlocking_fingerprint = modular_power(T.signature, public_key, modulus);   // Calling our modular function: (T.signature^public_key) % modulus
+	if (fingerprint == unlocking_fingerprint)
+	{
+		return true;      // There is no tampering
+	}
+	else
+	{
+		return false;    // That means someone changed any transaction
+	}
+}
+
 
 block createGenesisBlock()
 {
@@ -356,6 +388,23 @@ int main()
 	cout << "Modulus: " << first_wallet.modulus << endl;
 	cout << "Address: " << first_wallet.address << endl;
 	cout << "Balance: " << first_wallet.balance << endl;
+
+	// Testing our signatures
+	transactions signed_transaction;
+	signed_transaction.transaction_id = 1;
+	signed_transaction.amount = 5000;
+	signed_transaction.timestamp = 1000;
+	signed_transaction.fee = 10;
+	signed_transaction.sender = first_wallet.address;
+	signed_transaction.receiver = "receiver_address";
+	signed_transaction.signature = 0;            // Empty until the owner signs it
+
+	// Making a signature for it
+	signed_transaction.signature = sign_transaction(signed_transaction, first_wallet);  // Owner signs it
+	cout << "\nSignature valid: " << verify_transaction(signed_transaction, first_wallet.public_key, first_wallet.modulus) << endl;
+	// Changing transaction amount to see if our tempering works or not
+	signed_transaction.amount = 5001;   //  Just added one to the amount 
+	cout << "After changing amount: " << verify_transaction(signed_transaction, first_wallet.public_key, first_wallet.modulus) << endl;
 
 
 	cout << "\n\n";
