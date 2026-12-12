@@ -64,9 +64,14 @@ bool mineBlock(blockchain& chain, string miner_address, transactions txs[], int 
 		result.total_fees += txs[i].fee;
 	}
 
-	// Coinbase goes first. Miner gets the block reward plus all fees.
-	transactions block_txs[max_transactions];
-	block_txs[0] = createCoinbase(miner_address, chain.mining_reward + result.total_fees, timestamp);
+		// Reward for this block after halving and the supply cap
+	   long long reward = rewardAfterCap(rewardForBlock(chain.chain_length), chain.total_supply);
+	   chain.mining_reward = reward;
+
+	   // Coinbase goes first. Miner gets the block reward plus all fees.
+	  transactions block_txs[max_transactions];
+	  block_txs[0] = createCoinbase(miner_address, reward + result.total_fees, timestamp);
+	
 	for (int i = 0; i < tx_count; i++)
 	{
 		block_txs[i + 1] = txs[i];
@@ -93,6 +98,8 @@ bool mineBlock(blockchain& chain, string miner_address, transactions txs[], int 
 		freeBlock(b);    // Should not happen, but do not leak the block
 		return false;
 	}
+
+	chain.total_supply += reward;    // Only new coins count, fees already existed
 
 	cout << "Block " << b->index << " mined" << endl;
 	cout << "Nonce: " << b->nonce << " | Attempts: " << result.attempts << " | Time: " << result.seconds << " seconds" << endl;
