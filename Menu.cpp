@@ -24,10 +24,15 @@ int main() {
 
     transactions waiting[100];   // room for 100 payments
     int count = 0;               // how many are saved
+    
+    string rejected[100];    // reasons
+    int rejectedCount = 0;
 
-    while (choice != 0) {
+    while (choice != 0)
+    {
         cout << "\n1. Send money";
         cout << "\n2. Show waiting payments";
+        cout << "\n3. Show rejected payments";
         cout << "\n0. Exit";
         cout << "\nEnter choice: ";
         choice = readNumber();
@@ -46,23 +51,35 @@ int main() {
             cout << "Fee: ";
             fee = readNumber();
 
+            string reason = "";
             if (from == to)
-                cout << "You cannot send money to yourself\n";
+                reason = "You cannot send money to yourself";
             else if (amount <= 0)
-                cout << "Amount must be more than 0\n";
+                reason = "Amount must be more than 0";
             else if (fee < 0)
-                cout << "Fee cannot be negative\n";
-            else
-            {
-                if (count == 100)
-                    cout << "Waiting list is full\n";
-                else {
-                    waiting[count].sender = from;
-                    waiting[count].receiver = to;
-                    waiting[count].amount = amount;
-                    waiting[count].fee = fee;
-                    count++;
-                    cout << "Payment added to waiting list\n";
+                reason = "Fee cannot be negative";
+            else if (count == 100)
+                reason = "Waiting list is full";
+
+            if (reason == "") {
+                int i = count;
+                // move lower-fee payments down to make space
+                while (i > 0 && waiting[i - 1].fee < fee) {
+                    waiting[i] = waiting[i - 1];
+                    i--;
+                }
+                waiting[i].sender = from;
+                waiting[i].receiver = to;
+                waiting[i].amount = amount;
+                waiting[i].fee = fee;
+                count++;
+                cout << "Payment added to waiting list\n";
+            }
+            else {
+                cout << "Rejected: " << reason << endl;
+                if (rejectedCount < 100) {
+                    rejected[rejectedCount] = reason;
+                    rejectedCount++;
                 }
             }
         }
@@ -74,6 +91,12 @@ int main() {
                 cout << waiting[i].sender << " -> " << waiting[i].receiver
                 << " : " << waiting[i].amount
                 << " (fee " << waiting[i].fee << ")" << endl;
+        }
+        else if (choice == 3)
+        {
+            cout << "Total rejected: " << rejectedCount << endl;
+            for (int i = 0; i < rejectedCount; i++)
+                cout << i + 1 << ". " << rejected[i] << endl;
         }
         else if (choice != 0)
             cout << "Wrong choice\n";
