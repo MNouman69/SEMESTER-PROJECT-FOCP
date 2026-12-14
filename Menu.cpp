@@ -35,9 +35,16 @@ int findWallet(string name) {
 }
 
 string nameOf(string address) {
+    if (address == coinbase_sender)
+        return "Reward";
     for (int i = 0; i < 3; i++)
         if (wallets[i].address == address) return wallets[i].owner_name;
     return "Unknown";
+}
+void printPayment(transactions T) {
+    cout << "#" << T.transaction_id << "  "
+        << nameOf(T.sender) << " -> " << nameOf(T.receiver)
+        << " : " << T.amount << " (fee " << T.fee << ")" << endl;
 }
 
 // walk the chain and add up money in and out
@@ -74,6 +81,8 @@ int main() {
         cout << "\n3. Show rejected payments";
         cout << "\n4. Mine a block";
         cout << "\n5. Show balances and blocks";
+        cout << "\n6. Block details";
+        cout << "\n7. Transaction history";
         cout << "\n0. Exit";
         cout << "\nEnter choice: ";
         choice = readNumber();
@@ -160,6 +169,37 @@ int main() {
                 cout << wallets[i].owner_name << ": "
                 << getBalance(chain, wallets[i].address) << endl;
             printChain(chain);
+        }
+        else if (choice == 6) {
+            cout << "Block number: ";
+            block* b = getBlockAt(chain, readNumber());
+            if (b == nullptr)
+                cout << "No such block\n";
+            else {
+                cout << "Hash: " << b->hash << endl;
+                cout << "Previous: " << b->previous_hash << endl;
+                cout << "Merkle root: " << b->merkle_root << endl;
+                cout << "Nonce: " << b->nonce << endl;
+                for (int i = 0; i < b->transaction_count; i++)
+                    printPayment(b->tx_list[i]);
+            }
+        }
+        else if (choice == 7) {
+            int w = findWallet(readName("Name: "));
+            if (w == -1)
+                cout << "Wallet does not exist\n";
+            else {
+                string a = wallets[w].address;
+                cout << "Confirmed:\n";
+                for (block* b = chain.genesis_block; b != nullptr; b = b->next)
+                    for (int i = 0; i < b->transaction_count; i++)
+                        if (b->tx_list[i].sender == a || b->tx_list[i].receiver == a)
+                            printPayment(b->tx_list[i]);
+                cout << "Pending:\n";
+                for (int i = 0; i < count; i++)
+                    if (waiting[i].sender == a || waiting[i].receiver == a)
+                        printPayment(waiting[i]);
+            }
         }
         else if (choice != 0)
             cout << "Wrong choice\n";
