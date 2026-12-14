@@ -2,6 +2,9 @@
 #include <string>
 #include <ctime>
 #include "wallets.h"
+#include "halving.cpp"
+#include "chain.cpp"
+#include "mining.cpp"
 using namespace std;
 
 wallet wallets[3];
@@ -17,24 +20,46 @@ int readNumber() {
     return x;
 }
 
-// position of a wallet by owner name, -1 if not found
+string readName(string question) {
+    string name;
+    cout << question;
+    getline(cin >> ws, name);
+    while (name.back() == ' ') name.pop_back();
+    return name;
+}
+
 int findWallet(string name) {
     for (int i = 0; i < 3; i++)
         if (wallets[i].owner_name == name) return i;
     return -1;
 }
 
-// turns a wallet address back into the owner's name
 string nameOf(string address) {
     for (int i = 0; i < 3; i++)
         if (wallets[i].address == address) return wallets[i].owner_name;
     return "Unknown";
 }
 
+// walk the chain and add up money in and out
+long long getBalance(blockchain& chain, string address) {
+    long long balance = 0;
+    for (block* b = chain.genesis_block; b != nullptr; b = b->next)
+        for (int i = 0; i < b->transaction_count; i++) {
+            transactions T = b->tx_list[i];
+            if (T.receiver == address) balance += T.amount;
+            if (T.sender == address) balance -= T.amount + T.fee;
+        }
+    return balance;
+}
+
 int main() {
     wallets[0] = create_wallet("Raheel", 41000, 51000);
     wallets[1] = create_wallet("Nouman", 42000, 52000);
     wallets[2] = create_wallet("Manal", 43000, 53000);
+
+    blockchain chain;
+    initChain(chain, 3, 50);
+    addGenesisToChain(chain);
 
     int choice = -1;
     transactions waiting[100];
@@ -47,24 +72,19 @@ int main() {
         cout << "\n1. Send money";
         cout << "\n2. Show waiting payments";
         cout << "\n3. Show rejected payments";
+        cout << "\n4. Mine a block";
+        cout << "\n5. Show balances and blocks";
         cout << "\n0. Exit";
         cout << "\nEnter choice: ";
         choice = readNumber();
 
         if (choice == 1) {
-            string from, to;
-            int amount, fee;
-
-            cout << "Your name: ";
-            getline(cin >> ws, from);
-            cout << "Send to: ";
-            getline(cin >> ws, to);
-            while (from.back() == ' ') from.pop_back();   // remove spaces at the end
-            while (to.back() == ' ') to.pop_back();
+            string from = readName("Your name: ");
+            string to = readName("Send to: ");
             cout << "Amount: ";
-            amount = readNumber();
+            int amount = readNumber();
             cout << "Fee: ";
-            fee = readNumber();
+            int fee = readNumber();
 
             int s = findWallet(from), r = findWallet(to);
             string reason = "";
@@ -78,12 +98,19 @@ int main() {
                 reason = "Amount must be more than 0";
             else if (fee < 0)
                 reason = "Fee cannot be negative";
-            else if (count == 100)
+            else if (count == 99)
                 reason = "Waiting list is full";
+            else {
+                long long money = getBalance(chain, wallets[s].address);
+                for (int i = 0; i < count; i++)   // already promised
+                    if (waiting[i].sender == wallets[s].address)
+                        money -= waiting[i].amount + waiting[i].fee;
+                if ((long long)amount + fee > money)
+                    reason = "Not enough balance";
+            }
 
             if (reason == "") {
                 int i = count;
-                // keep highest fee at the top
                 while (i > 0 && waiting[i - 1].fee < fee) {
                     waiting[i] = waiting[i - 1];
                     i--;
@@ -118,8 +145,25 @@ int main() {
             for (int i = 0; i < rejectedCount; i++)
                 cout << i + 1 << ". " << rejected[i] << endl;
         }
+        else if (choice == 4) {
+            int m = findWallet(readName("Miner name: "));
+            mining_result result;
+            if (m == -1)
+                cout << "Miner does not exist\n";
+            else if (mineBlock(chain, wallets[m].address, waiting, count, result))
+                count = 0;   // payments are now in the chain
+            else
+                cout << "Mining failed\n";
+        }
+        else if (choice == 5) {
+            for (int i = 0; i < 3; i++)
+                cout << wallets[i].owner_name << ": "
+                << getBalance(chain, wallets[i].address) << endl;
+            printChain(chain);
+        }
         else if (choice != 0)
             cout << "Wrong choice\n";
     }
+    freeChain(chain);
     return 0;
 }

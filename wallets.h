@@ -82,6 +82,10 @@ struct block
 	string team_name;       // Used for only genesis block so that when it changes then whole chain gets affected
 	string members;        //  Used for only genesis block that stores all members full names
 	string message;       //   Used for genesis block for our project theme or message
+	string hash;
+	int transaction_count = 0;
+	transactions* tx_list = nullptr;
+	block* next = nullptr;
 };
 
 // Giving hash to one block 
