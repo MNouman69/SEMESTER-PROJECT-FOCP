@@ -81,6 +81,10 @@ struct block
 	string team_name;       // Used for only genesis block so that when it changes then whole chain gets affected
 	string members;        //  Used for only genesis block that stores all members full names
 	string message;       //   Used for genesis block for our project theme or message
+	transactions* tx_list = nullptr;     // The transaction inside this block 
+	int transaction_count = 0;          // How many transactions
+	string hash = "";                  // This block's own hash 
+	block* next = nullptr;            // Pointer to the next block
 };
 
 // Giving hash to one block 
@@ -297,6 +301,20 @@ void displayGenesisBlock(block genesis)
 	cout << "Block Seal: " << hash_block(genesis) << endl;
 }
 
+// Now chain verifier
+// Case a: Is our computed hash correct
+bool check_hash(block B)
+{
+	string new_hash = hash_block(B);   // Make the hash again from block values
+	if (B.hash == new_hash)           // Compared it with the hash that we stored earlier in the block 
+	{
+		return true;                // They are same so block is not changed 
+	}
+	else
+	{
+		return false;            // Our previous hash and this one are different that means block was changed
+	}
+}
 int main()
 {
 	cout << "Donate 500: " << compute_hash("Donate 500") << endl;
@@ -405,6 +423,17 @@ int main()
 	// Changing transaction amount to see if our tempering works or not
 	signed_transaction.amount = 5001;   //  Just added one to the amount 
 	cout << "After changing amount: " << verify_transaction(signed_transaction, first_wallet.public_key, first_wallet.modulus) << endl;
+
+	// Testing our chain verifier: case a
+	block g = createGenesisBlock();
+	g.hash = hash_block(g);
+	cout << "Hash made again: " << hash_block(g) << endl;
+	cout << "Check (a) untouched: " << check_hash(g) << endl;
+
+	g.message = "Every act of giving, sealed forever!";        // We just added ! to detect tampering
+	cout << "\nStored hash: " << g.hash << endl;
+	cout << "Hash made again: " << hash_block(g) << endl;
+	cout << "Check (a) after change: " << check_hash(g) << endl;
 
 
 	cout << "\n\n";
