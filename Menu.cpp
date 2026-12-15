@@ -58,6 +58,42 @@ long long getBalance(blockchain& chain, string address) {
         }
     return balance;
 }
+struct statistics {
+    int blocks = 0;
+    int payments = 0;
+    long long fees = 0;
+    long long attempts = 0;
+    double seconds = 0;
+};
+
+void showStatistics(statistics s, blockchain& chain,
+    string rejected[], int rejectedCount) {
+    cout << "\n--- Statistics ---\n";
+    cout << "Blocks mined: " << s.blocks << endl;
+    cout << "Payments confirmed: " << s.payments << endl;
+    cout << "Total fees: " << s.fees << endl;
+    cout << "Hash attempts: " << s.attempts << endl;
+    if (s.blocks > 0)
+        cout << "Average mining time: " << s.seconds / s.blocks << " seconds\n";
+
+    int best = 0;
+    for (int i = 1; i < 3; i++)
+        if (getBalance(chain, wallets[i].address) >
+            getBalance(chain, wallets[best].address))
+            best = i;
+    cout << "Richest wallet: " << wallets[best].owner_name << endl;
+
+    cout << "Rejected payments: " << rejectedCount << endl;
+    for (int i = 0; i < rejectedCount; i++)
+        cout << "  " << rejected[i] << endl;
+}
+struct record {
+    int id;
+    string from, to;
+    int amount, fee;
+    string status;    // pending, confirmed or rejected
+    string reason;    // only used for rejected
+};
 
 int main() {
     wallets[0] = create_wallet("Raheel", 41000, 51000);
@@ -74,6 +110,9 @@ int main() {
     int nextId = 1;
     string rejected[100];
     int rejectedCount = 0;
+    statistics stats;
+    record records[300];
+    int recordCount = 0;
 
     while (choice != 0) {
         cout << "\n1. Send money";
@@ -83,6 +122,8 @@ int main() {
         cout << "\n5. Show balances and blocks";
         cout << "\n6. Block details";
         cout << "\n7. Transaction history";
+        cout << "\n8. Statistics";
+        cout << "\n9. Payment status";
         cout << "\n0. Exit";
         cout << "\nEnter choice: ";
         choice = readNumber();
@@ -133,11 +174,16 @@ int main() {
                 waiting[i].signature = sign_transaction(waiting[i], wallets[s]);
                 count++;
                 cout << "Payment added to waiting list\n";
+                if (recordCount < 300)
+                    records[recordCount++] = { waiting[i].transaction_id, from, to,
+                                               amount, fee, "pending", "" };
             }
             else {
                 cout << "Rejected: " << reason << endl;
                 if (rejectedCount < 100)
                     rejected[rejectedCount++] = reason;
+                if (recordCount < 300)
+                    records[recordCount++] = { 0, from, to, amount, fee, "rejected", reason };
             }
         }
         else if (choice == 2) {
@@ -159,8 +205,18 @@ int main() {
             mining_result result;
             if (m == -1)
                 cout << "Miner does not exist\n";
-            else if (mineBlock(chain, wallets[m].address, waiting, count, result))
-                count = 0;   // payments are now in the chain
+            else if (mineBlock(chain, wallets[m].address, waiting, count, result)) {
+                stats.blocks++;
+                stats.payments += count;
+                stats.fees += result.total_fees;
+                stats.attempts += result.attempts;
+                stats.seconds += result.seconds;
+                for (int i = 0; i < count; i++)
+                    for (int j = 0; j < recordCount; j++)
+                        if (records[j].id == waiting[i].transaction_id)
+                            records[j].status = "confirmed";
+                count = 0;
+            }
             else
                 cout << "Mining failed\n";
         }
@@ -201,9 +257,25 @@ int main() {
                         printPayment(waiting[i]);
             }
         }
+        else if (choice == 8)
+            showStatistics(stats, chain, rejected, rejectedCount);
+        else if (choice == 9) {
+            if (recordCount == 0)
+                cout << "No payments yet\n";
+            for (int i = 0; i < recordCount; i++) {
+                cout << (records[i].id == 0 ? "-" : "#" + to_string(records[i].id))
+                    << "  " << records[i].from << " -> " << records[i].to
+                    << " : " << records[i].amount << " (fee " << records[i].fee
+                    << ")  [" << records[i].status << "]";
+                if (records[i].status == "rejected")
+                    cout << "  " << records[i].reason;
+                cout << endl;
+            }
+        }
         else if (choice != 0)
             cout << "Wrong choice\n";
     }
+    showStatistics(stats, chain, rejected, rejectedCount);
     freeChain(chain);
     return 0;
 }
