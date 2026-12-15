@@ -58,6 +58,35 @@ long long getBalance(blockchain& chain, string address) {
         }
     return balance;
 }
+struct statistics {
+    int blocks = 0;
+    int payments = 0;
+    long long fees = 0;
+    long long attempts = 0;
+    double seconds = 0;
+};
+
+void showStatistics(statistics s, blockchain& chain,
+    string rejected[], int rejectedCount) {
+    cout << "\n--- Statistics ---\n";
+    cout << "Blocks mined: " << s.blocks << endl;
+    cout << "Payments confirmed: " << s.payments << endl;
+    cout << "Total fees: " << s.fees << endl;
+    cout << "Hash attempts: " << s.attempts << endl;
+    if (s.blocks > 0)
+        cout << "Average mining time: " << s.seconds / s.blocks << " seconds\n";
+
+    int best = 0;
+    for (int i = 1; i < 3; i++)
+        if (getBalance(chain, wallets[i].address) >
+            getBalance(chain, wallets[best].address))
+            best = i;
+    cout << "Richest wallet: " << wallets[best].owner_name << endl;
+
+    cout << "Rejected payments: " << rejectedCount << endl;
+    for (int i = 0; i < rejectedCount; i++)
+        cout << "  " << rejected[i] << endl;
+}
 
 int main() {
     wallets[0] = create_wallet("Raheel", 41000, 51000);
@@ -74,6 +103,7 @@ int main() {
     int nextId = 1;
     string rejected[100];
     int rejectedCount = 0;
+    statistics stats;
 
     while (choice != 0) {
         cout << "\n1. Send money";
@@ -83,6 +113,7 @@ int main() {
         cout << "\n5. Show balances and blocks";
         cout << "\n6. Block details";
         cout << "\n7. Transaction history";
+        cout << "\n8. Statistics";
         cout << "\n0. Exit";
         cout << "\nEnter choice: ";
         choice = readNumber();
@@ -159,8 +190,14 @@ int main() {
             mining_result result;
             if (m == -1)
                 cout << "Miner does not exist\n";
-            else if (mineBlock(chain, wallets[m].address, waiting, count, result))
-                count = 0;   // payments are now in the chain
+            else if (mineBlock(chain, wallets[m].address, waiting, count, result)) {
+                stats.blocks++;
+                stats.payments += count;
+                stats.fees += result.total_fees;
+                stats.attempts += result.attempts;
+                stats.seconds += result.seconds;
+                count = 0;
+            }
             else
                 cout << "Mining failed\n";
         }
@@ -201,9 +238,12 @@ int main() {
                         printPayment(waiting[i]);
             }
         }
+        else if (choice == 8)
+            showStatistics(stats, chain, rejected, rejectedCount);
         else if (choice != 0)
             cout << "Wrong choice\n";
     }
+    showStatistics(stats, chain, rejected, rejectedCount);
     freeChain(chain);
     return 0;
 }
