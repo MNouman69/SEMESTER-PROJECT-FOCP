@@ -376,7 +376,45 @@ bool check_merkle(block B)
 	}
 }
 
+// Helper function for case e. Finding which wallet owns an address, it gives position of that wallet or -1 if nobody owns it
+int find_wallet_position(wallet wallets[], int wallet_count, string address)
+{
+	for (int w = 0; w < wallet_count; w++)         // Check wallets one by one
+	{
+		if (wallets[w].address == address)
+		{
+			return w;                             // Found it so we give its position
+		}
+	}
+	return -1;                                   // Checked all wallets and found nothing
+}
 
+// Case e: Checking whether every transaction in a block was really signed by its sender
+bool check_signatures(block B, wallet wallets[], int wallet_count)
+{
+	for (int i = 0; i < B.transaction_count; i++)        // Check each transaction in the block
+	{
+		transactions T = B.tx_list[i];                  // T is the transaction we are checking now
+
+		if (T.sender == "COINBASE")                    // Reward has no wallet and no signature
+		{
+			continue;                                 // So skip it and go to the next one
+		}
+
+		int position = find_wallet_position(wallets, wallet_count, T.sender);   // Find the sender's wallet
+		if (position == -1)
+		{
+			return false;                            // No wallet owns this address
+		}
+
+		// Check the signature with the sender's public key and modulus
+		if (!verify_transaction(T, wallets[position].public_key, wallets[position].modulus))
+		{
+			return false;                          // Signature is not valid
+		}
+	}
+	return true;                                  // All transactions passed
+}
 int main()
 {
 	cout << "Donate 500: " << compute_hash("Donate 500") << endl;
@@ -555,6 +593,32 @@ int main()
 	list[1].amount = 9999;      // Someone changes a transaction inside the block
 	cout << "\nAmount changed, check (d): " << check_merkle(d) << endl;
 	
+	// Testing our chain verifier: case e
+	wallet e_wallets[2];
+	e_wallets[0] = create_wallet("Ali", 40000, 50000);
+	e_wallets[1] = create_wallet("Sara", 41000, 51000);
+
+	transactions e_list[2];
+	// First one is the reward, it comes from COINBASE and has no signature
+	e_list[0] = { 0, "COINBASE", e_wallets[0].address, 50, 0, 2000, 0 };
+	// Second one: Ali sends 20 to Sara, then Ali signs it
+	e_list[1] = { 1, e_wallets[0].address, e_wallets[1].address, 20, 2, 2001, 0 };
+	e_list[1].signature = sign_transaction(e_list[1], e_wallets[0]);
+
+	block e_block;
+	e_block.tx_list = e_list;
+	e_block.transaction_count = 2;
+
+	cout << "Signature: " << e_list[1].signature << endl;
+	cout << "Untouched, check (e): " << check_signatures(e_block, e_wallets, 2) << endl;
+
+	e_list[1].amount = 2000;          // Someone changes the amount
+	cout << "\nAmount changed, check (e): " << check_signatures(e_block, e_wallets, 2) << endl;
+	e_list[1].amount = 20;           // Put it back
+
+	e_list[1].sender = "unknown_address";     // Sender that no wallet owns
+	cout << "Unknown sender, check (e): " << check_signatures(e_block, e_wallets, 2) << endl;
+
 
 	cout << "\n\n";
 	return 0;
