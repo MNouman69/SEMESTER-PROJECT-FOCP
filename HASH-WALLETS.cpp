@@ -346,12 +346,34 @@ bool check_proof_of_work(block B, int required_zeros)
 	 //  Now we will look at first letter of hash to look whether it starts with required zeros or not
 	for (int i = 0; i < required_zeros; i++)
 	{
-		if (B.hash[i] != 0)    // If true means we found a starting character that was not zero like in our case we look for first 3 characters if any one of them is non zero we simply say false
+		if (B.hash[i] != '0')    // If true means we found a starting character that was not zero like in our case we look for first 3 characters if any one of them is non zero we simply say false
 		{
 			return false;
 		}
 	}
 	return true;    // All above conditions are false and our hash start with required zeros like in our case 3 so work is fine
+}
+
+// Case d: Checking whether our transactions inside a block still matches the merkle root we already computed for that block
+bool check_merkle(block B)
+{
+	// An empty row of boxes so each box will hold hash of one transaction
+	string hashes[max_transactions + 1];   
+	for (int i = 0; i < B.transaction_count; i++)    // Running a loop for each transaction in this block
+	{
+		hashes[i] = hash_transaction(B.tx_list[i]); // Giving hash to each transaction
+	}
+	// Now making a fresh root to compute a single hash of these transactions 
+	string fresh_root = merkle_root(hashes, B.transaction_count);
+	// Comparing with the root of this block already saved 
+	if (fresh_root == B.merkle_root)
+	{
+		return true;      // Same root means nobody changed any transaction
+	}
+	else
+	{
+		return false;    // Different root means someone changed any transaction
+	}
 }
 
 
@@ -518,6 +540,22 @@ int main()
 	cout << "\nNonce changed, new hash: " << c.hash << endl;
 	cout << "Check (a): " << check_hash(c) << endl;
 	cout << "Check (c): " << check_proof_of_work(c, 3) << endl;
+	
+	// Testing our chain verifier: case d
+	transactions list[2] = { A, B };
+	block d;
+	d.tx_list = list;
+	d.transaction_count = 2;
+	string d_hashes[2] = { hash_transaction(A), hash_transaction(B) };
+	d.merkle_root = merkle_root(d_hashes, 2);
+
+	cout << "Saved merkle root: " << d.merkle_root << endl;
+	cout << "Untouched, check (d): " << check_merkle(d) << endl;
+
+	list[1].amount = 9999;      // Someone changes a transaction inside the block
+	cout << "\nAmount changed, check (d): " << check_merkle(d) << endl;
+	
+
 	cout << "\n\n";
 	return 0;
 }
