@@ -335,6 +335,26 @@ bool check_genesis_link(block B)
 	}
 	return false;     // Someone changed the genesis blocks previous hash
 }
+
+// Case c: Checking whether minors work was accurate or not, a properly mined work has hash that starts with enough zeros (like in our case 3)
+bool check_proof_of_work(block B, int required_zeros)
+{
+	if (B.difficulty < required_zeros)    // The blocks difficulty must not be easier then what our chain demands like it cant be < 3
+	{
+		return false;
+	}
+	 //  Now we will look at first letter of hash to look whether it starts with required zeros or not
+	for (int i = 0; i < required_zeros; i++)
+	{
+		if (B.hash[i] != 0)    // If true means we found a starting character that was not zero like in our case we look for first 3 characters if any one of them is non zero we simply say false
+		{
+			return false;
+		}
+	}
+	return true;    // All above conditions are false and our hash start with required zeros like in our case 3 so work is fine
+}
+
+
 int main()
 {
 	cout << "Donate 500: " << compute_hash("Donate 500") << endl;
@@ -487,7 +507,17 @@ int main()
 	cout << "Check (a) on genesis: " << check_hash(genesis) << endl;
 	cout << "Block 1 check: " << check_link(block1, genesis) << endl;
 	
-	
+	// Testing our chain verifier: case c
+	block c = createGenesisBlock();
+	c.hash = hash_block(c);
+	cout << "Genesis hash: " << c.hash << endl;
+	cout << "Untouched, check (c): " << check_proof_of_work(c, 3) << endl;
+
+	c.nonce++;
+	c.hash = hash_block(c);
+	cout << "\nNonce changed, new hash: " << c.hash << endl;
+	cout << "Check (a): " << check_hash(c) << endl;
+	cout << "Check (c): " << check_proof_of_work(c, 3) << endl;
 	cout << "\n\n";
 	return 0;
 }
