@@ -39,7 +39,7 @@ string compute_hash(string text)
 {
 	return to_hexadecimal(compute_seal(text, team_seed));
 }
-  
+
 // Creating a transaction structure
 struct transactions
 {
@@ -49,14 +49,14 @@ struct transactions
 	long long amount;           // Amount can be a huge one so we use this datatype
 	long long fee;             // The small payment that goes to the miner
 	long long timestamp;	  // The time transaction was made: stored as a number
-};  
+};
 
 // Giving hash to the transaction 
 string hash_transaction(transactions T)   // Making a general case so that it can be used by all transactions
 {
 	// We have used | to stop these attributes from merging with each other
 	string text = to_string(T.transaction_id) + "|" + T.sender + "|" + T.receiver + "|" + to_string(T.amount)
-		+ "|" + to_string(T.fee) + "|" + to_string(T.timestamp);  
+		+ "|" + to_string(T.fee) + "|" + to_string(T.timestamp);
 	return compute_hash(text);     // Hash this text so we can detect any tampering  
 }
 
@@ -93,12 +93,12 @@ int main()
 	cout << "Original Hash: " << hash_transaction(T1);     // Hash of the original transaction
 	T1.amount = 1501;                 // Someone changed our transaction amount
 	cout << "\nAfter just a one increment in amount: " << hash_transaction(T1) << endl;  // Our hash looks completely different: Tampering caught
-	
+
 	// Creating a Block B1 for testing
 	block B1;
 	B1.index = 1;
 	B1.timestamp = 1200;
-	B1.previous_hash = "0000a1b2c3d4e5f6";   
+	B1.previous_hash = "0000a1b2c3d4e5f6";
 	B1.merkle_root = "ea90a20b9790d98c";
 	B1.nonce = 0;
 	B1.difficulty = 2;
@@ -106,13 +106,13 @@ int main()
 	cout << "Block hash, nonce 0: " << hash_block(B1) << endl;
 	B1.nonce = 1;         // Miner tries next nonce
 	cout << "Block hash, nonce 1: " << hash_block(B1) << endl;
-	   
-	
-	
-	
-	
-	
-	
+
+
+
+
+
+
+
 	cout << "\n\n";
 	return 0;
 }
