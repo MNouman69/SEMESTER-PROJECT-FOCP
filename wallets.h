@@ -1,0 +1,304 @@
+#pragma once
+#include<iostream>
+#include<string>
+using namespace std;
+const int team_seed = 589719 + 593630 + 585476;
+
+unsigned  long long compute_seal(string text, int team_seed)
+{
+	unsigned long long  seal = team_seed;
+	for (int i = 0; i < text.length(); i++)
+	{
+		unsigned char ascii = text[i];   // To avoid negative value
+		seal = (((seal ^ ascii) * 16777619) + 12345675);
+		seal = seal ^ (seal >> 29);
+	}
+	seal = ((seal ^ 12345) * 1099511628211);
+	seal = seal ^ (seal >> 32);
+	seal = seal * (((0xabcdef234345ULL) * 589719 * 593630 * 585476) | 1ULL);   // To change leftmost bits too, ULL means unsigned long long which is used to avoid over flow
+	seal = seal ^ (seal >> 33);
+	return seal;
+}
+
+// Creating a function to convert our seal to hexadecimal values
+string  to_hexadecimal(unsigned long long x)
+{
+	string digits = "0123456789abcdef";   // lookup table : the symbol at each position from 0 to 15
+	string result = "";                  // Digits or Characters are stored here
+	for (int i = 0; i < 16; i++)        // Loop for each hex digit (0-15)
+	{
+		result = digits[x % 16] + result;    // x % 16 = last digit as a number (0 to 15), digits[] will give number at any position from 0-15 (e.g 13 becomes 'd')
+
+
+		x /= 16;      //Remove the digit we just stored
+	}
+	return result;      // Exactly 16 digits
+}
+
+// Gives the hash of any text as 16-character hex text so we combine our above two functions
+string compute_hash(string text)
+{
+	return to_hexadecimal(compute_seal(text, team_seed));
+}
+  
+// Creating a transaction structure
+struct transactions
+{
+	int transaction_id;                 // Transaction number
+	string sender;                     // Address of sender
+	string receiver;                  // Address of receiver
+	long long amount;                // Amount can be a huge one so we use this datatype
+	long long fee;                  // The small payment that goes to the miner
+	long long timestamp;	       // The time transaction was made: stored as a number
+	unsigned long long signature; // Used when sender signs any transaction
+};  
+
+// Merkle root takes transaction hash as text so giving hash as text to the transaction 
+string hash_transaction(transactions T)   // Making a general case so that it can be used by all transactions
+{
+	// We have used | to stop these attributes from merging with each other
+	string text = to_string(T.transaction_id) + "|" + T.sender + "|" + T.receiver + "|" + to_string(T.amount)
+		+ "|" + to_string(T.fee) + "|" + to_string(T.timestamp);  
+	return compute_hash(text);     // Hash this text so we can detect any tampering  
+}
+
+// Making another hash for signing because this is maths part and it takes transaction hash as number
+unsigned long long hash_transaction_number(transactions T, unsigned long long modulus)
+{
+	string text = to_string(T.transaction_id) + "|" + T.sender + "|" + T.receiver + "|" + to_string(T.amount)
+		+ "|" + to_string(T.fee) + "|" + to_string(T.timestamp);
+	return compute_seal(text, team_seed) % modulus;     // % modulus keeps the number smaller than modulus
+}
+
+// Creating a temporary block structure
+struct block
+{
+	int index;                    // Block number
+	long long timestamp;         // Time when block was made
+	string previous_hash;       // Hash of the block before this one
+	string merkle_root;        // One hash that represents all transactions in this block 
+	long long nonce;          // A number the miner keeps changing (a guess) until the block hash starts with enough zeros 
+	int difficulty;          // How many zeros hash must starts with like for Difficulty-2 : Two
+	string team_name;       // Used for only genesis block so that when it changes then whole chain gets affected
+	string members;        //  Used for only genesis block that stores all members full names
+	string message;       //   Used for genesis block for our project theme or message
+	string hash;
+	int transaction_count = 0;
+	transactions* tx_list = nullptr;
+	block* next = nullptr;
+};
+
+// Giving hash to one block 
+string hash_block(block B)
+{
+	string text;
+	text = to_string(B.index) + "|" + to_string(B.timestamp) + "|" + B.previous_hash + "|" + B.merkle_root + "|"
+		+ to_string(B.nonce) + "|" + to_string(B.difficulty);    // Converting any digits to string and then adding with | in between every attribute to differ them from each other
+	// Now we create a hash for our genesis block which is at index 0
+	if (B.index == 0)
+	{
+		text = text + "|" + B.team_name + "|" + B.members + "|" + B.message ;
+	}
+	
+	return compute_hash(text);   // Hash the joined text and give the result back
+}
+
+// Creating a merkle root function
+const int max_transactions = 100;  // Maximum transactions we handle in our one block 
+// Give one merkle root from an array of transaction hashes 
+string merkle_root(string hashes[], int count)
+{
+	if (count == 0)
+	{
+		return compute_hash(""); // No transactions:  So we make a hash of empty text 
+	}
+	string list[max_transactions + 1];  // Doing plus one to handle odd ones like for lets say 3 hashes we need to pair last one with itself
+	// Copying hashes to lists so we perform our operations on lists rather on hashes so original array of hashes remain unchanged
+	for (int i = 0; i < count; i++)
+	{
+		list[i] = hashes[i];
+	}
+	// Repeat until we get only one hash that is called merkle root
+	while (count > 1)
+	{
+		// In case count is odd so last hash does not have any hash to pair with so we pair it with itself
+		if (count % 2 != 0)
+		{
+			list[count] = list[count - 1];   // Lets say count is 3 so we make hash at index 3 to be hash at index 2 which is last one and in this way we pair last one with itself 
+			count++;   // To make it even and like now there is one more hash so we increase count too to pair them 		
+		}
+		// Now for even count we will pair each with its neighbour like so first pair will go to 0 index and then second to 1 and so on
+		for (int i = 0; i < count; i += 2)   // Increasing i by 2 because we are pairing 
+		{
+			list[i / 2] = compute_hash(list[i] + list[i + 1]);
+			// Each pair has become one hash now so we are left with half hashes now 
+			
+		}
+		
+		count = count / 2;   // We have made two hashes as one now so we will make count half too in order to run our while loop again if count is > 1
+
+	}
+	// After our operations we are left with only one hash that is merkle root so we return it after loop
+	return list[0];   // It will be at index 0
+}
+// Computing our mathematical part for wallets, keys & signatures
+// First function of base^exponent % mod to lock or unlock number for signature
+unsigned long long modular_power(unsigned long long base, unsigned long long exponent, unsigned long long modulus)
+{
+	unsigned long long result = 1;   // Initializing our result with 1 so to do our operations on it
+	base = base % modulus;          // To wrap our number so we start with a small number
+	while (exponent > 0)           // Repeat until our power is equal to 0
+	{
+		if (exponent % 2 == 1)   // In case the power is odd
+		{
+			result = (result * base) % modulus;   // Multiply our result with base and keeps only modulus of it and store it in our result variable
+		}
+		// Below two lines execute always whether if is true or false doesnt matter
+		base = (base * base) % modulus;          // Square our base and keep only the remainder
+		exponent = exponent / 2;                // Reduce the power to half 
+	}
+	return result;    // Basically it is (base ^ exponent) % modulus e.g (2^6) % 5 = 4
+}
+// In our second function we find a private key that matches our public key thats formula in simple words is (1+multiple*secret_total)/public_key
+unsigned long long find_private_key(unsigned long long public_key, unsigned long long secret_total)
+{
+	// Multiples are 1,2,3,4.... & secret_total is made from two primes by the formula (first_prime_number - 1) * (second_prime_number - 1)
+	for (unsigned long long multiple = 1; multiple < public_key; multiple++)
+	{
+		unsigned long long result = 1 + multiple * secret_total;  // Numerator of our formula
+		if (result % public_key == 0)                  // Checks if public key divides result exactly because C++ drops the decimal part when dividing whole numbers (truncating), if yes then we move to find private key and if not then we go back to our loop
+		{
+			return result / public_key;               // Our private key is found if this executes
+		}
+	}
+	return 0;     // If private key is not found
+}
+// Finding prime numbers to be used for our secret_total
+bool is_prime(unsigned long long number)
+{
+	int count = 0;
+	for (int i = 1; i <= number; i++)
+	{
+		if (number % i == 0)
+		{
+			count++;
+		}
+	}
+	if (count == 2)    //  A prime only has two factors
+	{
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+// Generating two prime numbers
+unsigned long long generate_prime_numbers(unsigned long long number)
+{
+	while (!is_prime(number))
+	{
+		number++;
+		
+	}
+	return number;    // We will use this to generate our 2 prime numbers 
+}
+// Creating wallet structure
+struct wallet
+{
+	string owner_name;
+	unsigned long long public_key;      // Used to verify signatures, everyone can see it
+	unsigned long long private_key;    // Used to sign transactions, only owner can see it
+	unsigned long long modulus;       // It is equal to first_prime * second_prime & is needed by both keys 
+	string address;                  // 16 bit character hash made from public key & modulus
+    long long balance;              // Amount of coins the wallet has, set it to long long to have negative values too which will be later discarded when verifying
+};
+// Now creating a wallet with its own keys
+wallet create_wallet(string name, unsigned long long first_start, unsigned long long second_start)
+{
+	wallet wallet_creation;
+	unsigned long long first_prime_number = generate_prime_numbers(first_start);
+	unsigned long long second_prime_number = generate_prime_numbers(second_start);
+
+	wallet_creation.owner_name = name;
+	wallet_creation.modulus = first_prime_number * second_prime_number;
+	unsigned long long secret_total = (first_prime_number - 1) * (second_prime_number - 1);  
+	
+	wallet_creation.public_key = 65537;  // Giving our public key a odd value so secret_total dont returns 0
+	wallet_creation.private_key = find_private_key(wallet_creation.public_key, secret_total);  // We called our already defined function
+	// The public key and modulus together identify the wallet
+	wallet_creation.address = compute_hash(to_string(wallet_creation.public_key) + "|" + to_string(wallet_creation.modulus)); //Now calling our hash function to make a hash of our address
+	wallet_creation.balance = 0;   // Initially our balance is zero
+	return wallet_creation;
+}
+// Sender signs the transaction with a private key
+unsigned long long sign_transaction(transactions T, wallet W)
+{
+	// For signing transaction we use wallet senders private key and modulus
+	unsigned long long fingerprint = hash_transaction_number(T, W.modulus);  // Gives transactions as number that is our fingerprint
+	return modular_power(fingerprint, W.private_key, W.modulus);  // Locking our transaction with private key so it is secured
+}
+
+// Now verifying any transaction by its signatures
+bool verify_transaction(transactions T, unsigned long long public_key, unsigned long long modulus)
+{
+	unsigned long long fingerprint = hash_transaction_number(T, modulus);     // Making our fingerprint again to compare
+	unsigned long long unlocking_fingerprint = modular_power(T.signature, public_key, modulus);   // Calling our modular function: (T.signature^public_key) % modulus
+	if (fingerprint == unlocking_fingerprint)
+	{
+		return true;      // There is no tampering
+	}
+	else
+	{
+		return false;    // That means someone changed any transaction
+	}
+}
+
+
+block createGenesisBlock()
+{
+	block genesis;
+
+	genesis.index = 0;
+	genesis.timestamp = 20261203000000LL;
+	genesis.previous_hash = "0000000000000000";
+	genesis.merkle_root = compute_hash("");
+	genesis.nonce = 0;
+	genesis.difficulty = 3;
+
+	genesis.team_name = "KhairChain";
+
+	genesis.members = "Muhammad Nouman Khan, Manal Mahfooz Raja, Raheel Khan";
+
+	genesis.message = "Every act of giving, sealed forever.";
+
+	// Find a nonce that satisfies difficulty 3
+	string seal = hash_block(genesis);
+
+	while (seal.substr(0, 3) != "000")
+	{
+		genesis.nonce++;
+		seal = hash_block(genesis);
+	}
+
+	return genesis;
+}
+
+void displayGenesisBlock(block genesis)
+{
+	cout << "\n       KHAIRCHAIN GENESIS BLOCK       \n";
+
+	cout << "Block Index: " << genesis.index << endl;
+	cout << "Team Name: " << genesis.team_name << endl;
+	cout << "Members: " << genesis.members << endl;
+	cout << "Message: " << genesis.message << endl;
+
+	cout << "Timestamp: 2026-12-03 00:00:00" << endl;
+	cout << "Previous Hash: " << genesis.previous_hash << endl;
+	cout << "Seed: " << team_seed << endl;
+	cout << "Difficulty: " << genesis.difficulty
+		<< " leading zeros" << endl;
+	cout << "Nonce: " << genesis.nonce << endl;
+	cout << "Block Seal: " << hash_block(genesis) << endl;
+}
+

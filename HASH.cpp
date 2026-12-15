@@ -69,6 +69,15 @@ struct block
 	string merkle_root;       // One hash that represents all transactions in this block 
 	long long nonce;         // If any hash is mismatched then we use this to find a number to valid our hash it is a number that miners change to find a valid hash
 	int difficulty;          // How many zeros hash must starts with like for Difficulty-2 : Two
+
+    string team_name;
+	string members;
+	string message;
+
+    transactions* tx_list = nullptr;
+	int transaction_count = 0;        // how many transactions are in tx_list
+	string hash = "";           
+	block* next = nullptr;            // pointer to the next block
 };
 
 // Giving hash to one block 
