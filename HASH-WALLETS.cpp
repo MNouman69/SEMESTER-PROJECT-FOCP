@@ -315,6 +315,26 @@ bool check_hash(block B)
 		return false;            // Our previous hash and this one are different that means block was changed
 	}
 }
+
+// Case b: An attacker might change one block thats why case a is not that safe so we add this in which we find out does this block point to block before it
+bool check_link(block B, block earlier)     // B is block for which we are checking, previous is the block that is right before it
+{
+	if (B.previous_hash == earlier.hash)
+	{
+		return true;     // That means these two blocks are next to each other and previous is just before B block
+	}
+	return false;     // Link is broken that means either the previous block was changed or this B block was changed
+}
+// Case b: For genesis block since it is the first block and it does not have any previous block
+bool check_genesis_link(block B)
+{
+	// Since by our defined rule: genesis block always keeps sixteen zeros as its previous hash
+	if (B.previous_hash == "0000000000000000")
+	{
+		return true;    // That means B is a genesis block
+	}
+	return false;     // Someone changed the genesis blocks previous hash
+}
 int main()
 {
 	cout << "Donate 500: " << compute_hash("Donate 500") << endl;
@@ -435,7 +455,39 @@ int main()
 	cout << "Hash made again: " << hash_block(g) << endl;
 	cout << "Check (a) after change: " << check_hash(g) << endl;
 
+	// Testing our chain verifier: case b
+  
+	block genesis = createGenesisBlock();
+	genesis.hash = hash_block(genesis);
 
+	// make block 1 and write genesis hash inside it as its note
+	block block1;
+	block1.index = 1;
+	block1.timestamp = 1200;
+	block1.previous_hash = genesis.hash;
+	block1.merkle_root = compute_hash("");
+	block1.nonce = 0;
+	block1.difficulty = 3;
+	block1.hash = hash_block(block1);
+
+	// check whether everything is fine
+	cout << "Genesis hash: " << genesis.hash << endl;
+	cout << "Block 1 note: " << block1.previous_hash << endl;
+	cout << "Genesis check: " << check_genesis_link(genesis) << endl;
+	cout << "Block 1 check: " << check_link(block1, genesis) << endl;
+
+	// attacker changes genesis and fixes genesis own hash
+	genesis.nonce++;
+	genesis.hash = hash_block(genesis);
+
+	// check again
+	cout << "\nAfter attack" << endl;
+	cout << "Genesis hash: " << genesis.hash << endl;
+	cout << "Block 1 note: " << block1.previous_hash << endl;
+	cout << "Check (a) on genesis: " << check_hash(genesis) << endl;
+	cout << "Block 1 check: " << check_link(block1, genesis) << endl;
+	
+	
 	cout << "\n\n";
 	return 0;
 }
