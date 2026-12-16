@@ -396,7 +396,7 @@ bool check_signatures(block B, wallet wallets[], int wallet_count)
 	{
 		transactions T = B.tx_list[i];                  // T is the transaction we are checking now
 
-		if (T.sender == "COINBASE")                    // Reward has no wallet and no signature
+		if (i == 0 &&T.sender == "COINBASE")           // Reward has no wallet and no signature and it is the first transaction in block
 		{
 			continue;                                 // So skip it and go to the next one
 		}
@@ -415,6 +415,79 @@ bool check_signatures(block B, wallet wallets[], int wallet_count)
 	}
 	return true;                                  // All transactions passed
 }
+
+const int max_chain_transactions = 1000;   // Maximum transactions we can track in the whole chain
+
+// Case f (part 1): Checking that no transaction id appears twice in the whole chain, because the same payment used twice is a double spend
+// seen_ids keeps ids of all earlier transactions & seen_count tells how many are stored, & is used with it so that changes are saved outside the function too
+bool check_double_spend(block B, int seen_ids[], int& seen_count)
+{
+	for (int i = 0; i < B.transaction_count; i++)        // Check each transaction in the block
+	{
+		int id = B.tx_list[i].transaction_id;           // Id of the transaction we are checking now
+
+		for (int j = 0; j < seen_count; j++)           // Compare it with every id we saw before
+		{
+			if (seen_ids[j] == id)
+			{
+				return false;                         // Same id came again so it is a double spend
+			}
+		}
+
+		if (seen_count == max_chain_transactions)    // No room left in our list to store more ids
+		{
+			return false;
+		}
+		seen_ids[seen_count] = id;                  // New id so we store it for the next checks
+		seen_count++;
+	}
+	return true;                                   // All ids were new
+}
+
+// Case f (part 2): Checking that no wallet balance goes below zero, we replay all payments from the start and keep a running balance for each wallet
+// balances[] is a separate list with same positions as wallets[] and every balance starts from zero because coins only come from rewards
+bool check_balances(block B, wallet wallets[], int wallet_count, long long balances[])
+{
+	for (int i = 0; i < B.transaction_count; i++)         // Check each transaction in the block
+	{
+		transactions T = B.tx_list[i];                   // T is the transaction we are checking now
+
+		if (T.amount <= 0 || T.fee < 0)                 // A zero or negative amount or fee would let someone steal coins
+		{
+			return false;
+		}
+
+		int receiver_position = find_wallet_position(wallets, wallet_count, T.receiver);   // Find the receiver's wallet
+		if (receiver_position == -1)
+		{
+			return false;                              // No wallet owns this address
+		}
+
+		if (i == 0 && T.sender == "COINBASE")         // Reward comes from nobody so only the receiver gets coins
+		{
+			balances[receiver_position] += T.amount;
+		}
+		else
+		{
+			int sender_position = find_wallet_position(wallets, wallet_count, T.sender);   // Find the sender's wallet
+			if (sender_position == -1)
+			{
+				return false;                        // No wallet owns this address
+			}
+
+			balances[sender_position] -= (T.amount + T.fee);    // Sender pays the amount and the fee
+			balances[receiver_position] += T.amount;           // Receiver gets the amount
+
+			if (balances[sender_position] < 0)                // Sender spent more than he had
+			{
+				return false;
+			}
+		}
+	}
+	return true;                                            // Nobody went below zero
+}
+
+
 int main()
 {
 	cout << "Donate 500: " << compute_hash("Donate 500") << endl;
@@ -618,6 +691,36 @@ int main()
 
 	e_list[1].sender = "unknown_address";     // Sender that no wallet owns
 	cout << "Unknown sender, check (e): " << check_signatures(e_block, e_wallets, 2) << endl;
+
+	// Testing our chain verifier: case f
+	wallet f_wallets[2];
+	f_wallets[0] = create_wallet("Ali", 40000, 50000);
+	f_wallets[1] = create_wallet("Sara", 41000, 51000);
+	long long f_balances[2] = { 0, 0 };         // Every wallet starts from zero when we replay the chain
+
+	transactions f_list[2];
+	f_list[0] = { 0, "COINBASE", f_wallets[0].address, 50, 0, 2000, 0 };               // Ali gets 50 as reward
+	f_list[1] = { 1, f_wallets[0].address, f_wallets[1].address, 20, 2, 2001, 0 };    // Ali sends 20 to Sara with fee 2
+
+	block f_block;
+	f_block.tx_list = f_list;
+	f_block.transaction_count = 2;
+
+	cout << "Untouched, check (f): " << check_balances(f_block, f_wallets, 2, f_balances) << endl;
+	cout << "Ali balance: " << f_balances[0] << endl;
+	cout << "Sara balance: " << f_balances[1] << endl;
+
+	f_balances[0] = 0;       // Start again from zero
+	f_balances[1] = 0;
+	f_list[1].amount = 100;       // Someone changes the amount so Ali sends more than he has
+	cout << "\nAmount changed, check (f): " << check_balances(f_block, f_wallets, 2, f_balances) << endl;
+	cout << "Ali balance: " << f_balances[0] << endl;
+	f_list[1].amount = 20;        // Put it back
+
+	int seen_ids[max_chain_transactions];
+	int seen_count = 0;
+	cout << "\nFirst time, double spend check (f): " << check_double_spend(f_block, seen_ids, seen_count) << endl;
+	cout << "Same block again, double spend check (f): " << check_double_spend(f_block, seen_ids, seen_count) << endl;
 
 
 	cout << "\n\n";
