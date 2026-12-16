@@ -424,6 +424,10 @@ bool check_double_spend(block B, int seen_ids[], int& seen_count)
 {
 	for (int i = 0; i < B.transaction_count; i++)        // Check each transaction in the block
 	{
+		if (i == 0 && B.tx_list[i].sender == "COINBASE")    // Reward always has id 0, so we do not count it
+		{
+			continue;                                      // Skip it and go to the next transaction
+		}
 		int id = B.tx_list[i].transaction_id;           // Id of the transaction we are checking now
 
 		for (int j = 0; j < seen_count; j++)           // Compare it with every id we saw before
@@ -485,6 +489,188 @@ bool check_balances(block B, wallet wallets[], int wallet_count, long long balan
 		}
 	}
 	return true;                                            // Nobody went below zero
+}
+
+// Tamper Demo: Walks the whole chain from the genesis block and stops at the first problem
+// first is the pointer to the genesis block, message gets the block number and the exact reason
+bool verify_chain(block* first, int required_zeros, wallet wallets[], int wallet_count, string& message)
+{
+	if (first == nullptr)                       // Nothing to check
+	{
+		message = "Chain is empty";
+		return false;
+	}
+	block* previous = nullptr;                 // The block just before the one we are checking
+	int position = 0;                         // Block number: 0 is genesis, then 1, 2 ...
+
+	long long balances[10] = { 0 };        // Running balance of each wallet (up to 10), all start from zero
+	int seen_ids[max_chain_transactions];  // Ids of all transactions we have already checked
+	int seen_count = 0;                    // How many ids are stored so far
+
+	for (block* current = first; current != nullptr; current = current->next)   // Walk with pointers
+	{
+		// Case a: is the stored hash correct
+		if (!check_hash(*current))
+		{
+			message = "Block " + to_string(position) + ": hash is wrong, the block data was changed";
+			return false;
+		}
+		// Case b: does this block point to the block before it
+		if (previous == nullptr)             // Genesis has no block before it
+		{
+			if (!check_genesis_link(*current))
+			{
+				message = "Block " + to_string(position) + ": genesis previous hash was changed";
+				return false;
+			}
+		}
+		else
+		{
+			if (!check_link(*current, *previous))
+			{
+				message = "Block " + to_string(position) + ": link is broken, previous hash does not match block " + to_string(position - 1);
+				return false;
+			}
+		}
+		previous = current;                 // Move one step forward
+		// Case c: did the miner really do the work, the hash must start with enough zeros
+		if (!check_proof_of_work(*current, required_zeros))
+		{
+			message = "Block " + to_string(position) + ": proof of work is not valid, hash does not start with " + to_string(required_zeros) + " zeros";
+			return false;
+		}
+		// Case d: do the transactions still match the merkle root
+		if (!check_merkle(*current))
+		{
+			message = "Block " + to_string(position) + ": merkle root does not match, a transaction was changed";
+			return false;
+		}
+		// Case e: was every transaction really signed by its sender
+		if (!check_signatures(*current, wallets, wallet_count))
+		{
+			message = "Block " + to_string(position) + ": a signature is not valid";
+			return false;
+		}
+		// Case f: is any payment used twice (double spend)
+		if (!check_double_spend(*current, seen_ids, seen_count))
+		{
+			message = "Block " + to_string(position) + ": double spend, a transaction id is repeated";
+			return false;
+		}
+		// Case f: does any wallet go below zero when we replay the payments
+		if (!check_balances(*current, wallets, wallet_count, balances))
+		{
+			message = "Block " + to_string(position) + ": balance check failed (negative balance, bad amount or unknown wallet)";
+			return false;
+		}
+		position++;
+	}
+	message = "Chain is valid";
+	return true;
+}
+
+// Runs the verifier and prints what it found after a change
+void show_result(block* first, int required_zeros, wallet wallets[], int wallet_count, string change)
+{
+	string message;
+	verify_chain(first, required_zeros, wallets, wallet_count, message);
+	cout << change << " -> " << message << endl;
+}
+
+// Tamper demo: change one value, show that the verifier catches it, then put the value back
+void tamper_demo(block* first, int required_zeros, wallet wallets[], int wallet_count)
+{
+	// Find a block that has a payment (position 0 is the reward, so we need at least 2)
+	block* b = first;
+	while (b != nullptr && b->transaction_count < 2)
+	{
+		b = b->next;
+	}
+	if (b == nullptr)
+	{
+		cout << "Send a payment and mine a block first" << endl;
+		return;
+	}
+
+	// 1. Amount
+	b->tx_list[1].amount++;
+	show_result(first, required_zeros, wallets, wallet_count, "Amount changed");
+	b->tx_list[1].amount--;
+
+	// 2. Signature
+	b->tx_list[1].signature++;
+	show_result(first, required_zeros, wallets, wallet_count, "Signature changed");
+	b->tx_list[1].signature--;
+
+	// 3. Nonce
+	b->nonce++;
+	show_result(first, required_zeros, wallets, wallet_count, "Nonce changed");
+	b->nonce--;
+
+	// 4. Previous hash (we keep a copy so we can put it back)
+	string old_previous = b->previous_hash;
+	b->previous_hash = "1111111111111111";
+	show_result(first, required_zeros, wallets, wallet_count, "Previous hash changed");
+	b->previous_hash = old_previous;
+
+	// 5. Merkle root
+	string old_root = b->merkle_root;
+	b->merkle_root = "1111111111111111";
+	show_result(first, required_zeros, wallets, wallet_count, "Merkle root changed");
+	b->merkle_root = old_root;
+
+	// Everything is back, so the chain must be valid again
+	show_result(first, required_zeros, wallets, wallet_count, "Restored");
+}
+
+void mine(block& b, string previous)
+{
+	string hashes[max_transactions + 1];
+	for (int i = 0; i < b.transaction_count; i++)
+		hashes[i] = hash_transaction(b.tx_list[i]);
+	b.previous_hash = previous;
+	b.merkle_root = merkle_root(hashes, b.transaction_count);
+	b.nonce = 0;
+	b.difficulty = 3;
+	b.hash = hash_block(b);
+	while (!check_proof_of_work(b, 3))
+	{
+		b.nonce++;
+		b.hash = hash_block(b);
+	}
+}
+
+void test_verifier()
+{
+	wallet w[2] = { create_wallet("Ali", 40000, 50000), create_wallet("Sara", 41000, 51000) };
+	transactions first[1] = { { 0, "COINBASE", w[0].address, 50, 0, 1000, 0 } };
+	transactions second[2] = { { 0, "COINBASE", w[1].address, 52, 0, 2000, 0 },
+							   { 1, w[0].address, w[1].address, 20, 2, 2001, 0 } };
+	second[1].signature = sign_transaction(second[1], w[0]);
+
+	block g = createGenesisBlock();
+	g.hash = hash_block(g);
+	block b1, b2;
+	b1.index = 1; b1.timestamp = 1000; b1.tx_list = first;  b1.transaction_count = 1;
+	b2.index = 2; b2.timestamp = 2000; b2.tx_list = second; b2.transaction_count = 2;
+	mine(b1, g.hash);
+	mine(b2, b1.hash);
+	g.next = &b1;
+	b1.next = &b2;
+
+	string message;
+	verify_chain(&g, 3, w, 2, message);
+	cout << "Untouched: " << message << endl;
+
+	second[1].signature++;              // change only the signature
+	verify_chain(&g, 3, w, 2, message);
+	cout << "Signature changed: " << message << endl;
+
+	second[1].amount = 100;             // Ali has only 50
+	second[1].signature = sign_transaction(second[1], w[0]);
+	mine(b2, b1.hash);
+	verify_chain(&g, 3, w, 2, message);
+	cout << "Overspend: " << message << endl;
 }
 
 
@@ -722,6 +908,69 @@ int main()
 	cout << "\nFirst time, double spend check (f): " << check_double_spend(f_block, seen_ids, seen_count) << endl;
 	cout << "Same block again, double spend check (f): " << check_double_spend(f_block, seen_ids, seen_count) << endl;
 
+	// Testing double spend with two blocks that each have a reward
+	transactions r1[1] = { { 0, "COINBASE", "x", 50, 0, 1, 0 } };
+	transactions r2[1] = { { 0, "COINBASE", "x", 50, 0, 2, 0 } };
+	block k1; k1.tx_list = r1; k1.transaction_count = 1;
+	block k2; k2.tx_list = r2; k2.transaction_count = 1;
+	int ids[max_chain_transactions]; int idc = 0;
+	cout << "\nBlock 1 double spend check: " << check_double_spend(k1, ids, idc) << endl;
+	cout << "Block 2 double spend check: " << check_double_spend(k2, ids, idc) << endl;
+
+	// Testing verify_chain: a and b
+	block v0 = createGenesisBlock();
+	v0.hash = hash_block(v0);
+	block v1;
+	v1.index = 1; v1.timestamp = 1200; v1.previous_hash = v0.hash; v1.merkle_root = compute_hash(""); v1.nonce = 0; v1.difficulty = 3;
+	v1.hash = hash_block(v1);
+	block v2;
+	v2.index = 2; v2.timestamp = 1300; v2.previous_hash = v1.hash; v2.merkle_root = compute_hash(""); v2.nonce = 0; v2.difficulty = 3;
+	v2.hash = hash_block(v2);
+	v0.next = &v1;      // Link the three blocks with pointers
+	v1.next = &v2;
+	wallet v_wallets[1];
+	string vmessage = "";
+
+	cout << "\nUntouched: " << verify_chain(&v0, 3, v_wallets, 0, vmessage) << " | " << vmessage << endl;
+
+	v1.nonce = 5;       // Attacker changes block 1 only
+	cout << "Block 1 changed: " << verify_chain(&v0, 3, v_wallets, 0, vmessage) << " | " << vmessage << endl;
+
+	v1.hash = hash_block(v1);      // Attacker also fixes block 1 own hash
+	cout << "Block 1 changed and hash fixed: " << verify_chain(&v0, 3, v_wallets, 0, vmessage) << " | " << vmessage << endl;
+
+	// Testing verify_chain: c and d
+	block m0 = createGenesisBlock();
+	m0.hash = hash_block(m0);
+
+	transactions m_list[2] = { A, B };
+	string m_hashes[2] = { hash_transaction(A), hash_transaction(B) };
+
+	block m1;
+	m1.index = 1; m1.timestamp = 1200; m1.previous_hash = m0.hash;
+	m1.tx_list = m_list; m1.transaction_count = 2;
+	m1.merkle_root = merkle_root(m_hashes, 2);
+	m1.nonce = 0; m1.difficulty = 3;
+	m1.hash = hash_block(m1);
+	while (!check_proof_of_work(m1, 3))      // Mining: try nonces until the hash starts with 000
+	{
+		m1.nonce++;
+		m1.hash = hash_block(m1);
+	}
+	m0.next = &m1;
+	string mmessage = "";
+
+	cout << "\nUntouched: " << verify_chain(&m0, 3, v_wallets, 0, mmessage) << " | " << mmessage << endl;
+
+	m_list[1].amount = 9999;      // Someone changes a transaction inside block 1
+	cout << "Amount changed: " << verify_chain(&m0, 3, v_wallets, 0, mmessage) << " | " << mmessage << endl;
+	m_list[1].amount = 6000;      // Put it back
+
+	m1.nonce++;                   // Someone changes the nonce and fixes the hash
+	m1.hash = hash_block(m1);
+	cout << "Nonce changed and hash fixed: " << verify_chain(&m0, 3, v_wallets, 0, mmessage) << " | " << mmessage << endl;
+
+	test_verifier();
 
 	cout << "\n\n";
 	return 0;
