@@ -1,7 +1,8 @@
 #include <iostream>
 #include <string>
 #include <ctime>
-#include "wallets.h"
+#define NO_MAIN
+#include "HASH-WALLETS.cpp"
 #include "halving.cpp"
 #include "chain.cpp"
 #include "mining.cpp"
@@ -124,6 +125,8 @@ int main() {
         cout << "\n7. Transaction history";
         cout << "\n8. Statistics";
         cout << "\n9. Payment status";
+        cout << "\n10. Verify chain";
+        cout << "\n11. Tamper demo";
         cout << "\n0. Exit";
         cout << "\nEnter choice: ";
         choice = readNumber();
@@ -272,6 +275,13 @@ int main() {
                 cout << endl;
             }
         }
+        else if (choice == 10) {
+            string message;
+            verify_chain(chain.genesis_block, chain.current_difficulty, wallets, 3, message);
+            cout << message << endl;
+}
+        else if (choice == 11)
+            tamper_demo(chain.genesis_block, chain.current_difficulty, wallets, 3);
         else if (choice != 0)
             cout << "Wrong choice\n";
     }

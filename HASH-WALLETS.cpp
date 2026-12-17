@@ -673,7 +673,7 @@ void test_verifier()
 	cout << "Overspend: " << message << endl;
 }
 
-
+#ifndef NO_MAIN
 int main()
 {
 	cout << "Donate 500: " << compute_hash("Donate 500") << endl;
@@ -975,3 +975,4 @@ int main()
 	cout << "\n\n";
 	return 0;
 }
+#endif	
