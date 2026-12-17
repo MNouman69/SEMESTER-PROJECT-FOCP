@@ -202,6 +202,7 @@ unsigned long long generate_prime_numbers(unsigned long long number)
 	}
 	return number;    // We will use this to generate our 2 prime numbers 
 }
+const int max_wallets = 10;   // Most wallets the program can hold
 // Creating wallet structure
 struct wallet
 {
@@ -408,7 +409,10 @@ bool check_balances(block B, wallet wallets[], int wallet_count, long long balan
 	{
 		transactions T = B.tx_list[i];                   // T is the transaction we are checking now
 
-		if (T.amount <= 0 || T.fee < 0)                 // A zero or negative amount or fee would let someone steal coins
+
+		bool is_reward = (i == 0 && T.sender == "COINBASE");     // Only the first transaction can be the reward
+
+		if (T.fee < 0 || T.amount < 0 || (T.amount == 0 && !is_reward))    // Only the reward may be 0, a normal payment must be above 0
 		{
 			return false;
 		}
@@ -657,10 +661,7 @@ void displayGenesisBlock(block genesis)
     cout << "Block Seal: " << hash_block(genesis) << endl;
 }
 
-#include<iostream>
-#include<string>
 #include<new>
-using namespace std;
 
 // The whole chain: where it starts, where it ends, and its settings
 struct blockchain
@@ -825,10 +826,7 @@ void printChain(blockchain& chain)
 	}
 }
 
-#include<iostream>
-#include<string>
 #include<ctime>
-using namespace std;
 
 const string coinbase_sender = "COINBASE";   // Sender name of the reward transaction (it comes from no wallet)
 
@@ -961,8 +959,6 @@ void updateBalances(blockchain& chain, wallet wallets[], int wallet_count)
 
 // Save and load
 #include <fstream>
-#include <string>
-using namespace std;
 
 // Writes one transaction (7 lines)
 void saveTransaction(ofstream& file, transactions T)
@@ -985,6 +981,7 @@ bool saveData(string filename, blockchain& chain, wallet wallets[], int wallet_c
 		return false;    // File could not be opened
 
 	// Wallets (balance is not saved, we calculate it again from the chain)
+	file << wallet_count << endl;    // How many wallets, so load knows how many to read
 	for (int i = 0; i < wallet_count; i++)
 	{
 		file << wallets[i].owner_name << endl;
@@ -1073,7 +1070,7 @@ transactions loadTransaction(ifstream& file, bool& ok)
 }
 
 // Hashes are read exactly as saved (not recalculated), so tampering stays visible.
-bool loadData(string filename, blockchain& chain, wallet wallets[], int wallet_count,
+bool loadData(string filename, blockchain& chain, wallet wallets[], int& wallet_count,
 	transactions waiting[], int& count)
 {
 	ifstream file(filename);
@@ -1086,14 +1083,18 @@ bool loadData(string filename, blockchain& chain, wallet wallets[], int wallet_c
 	bool ok = true;
 
 	// We first load into temporary variables
-	wallet temp_wallets[3];
+	wallet temp_wallets[max_wallets];
+	int temp_wallet_count = 0;
 	transactions temp_waiting[100];
 	int temp_count = 0;
 	blockchain temp;
 	initChain(temp, chain.current_difficulty, chain.mining_reward);
 
 	// Wallets
-	for (int i = 0; i < wallet_count; i++)
+	temp_wallet_count = readValue(file, ok);
+	if (temp_wallet_count < 1 || temp_wallet_count > max_wallets)
+		ok = false;
+	for (int i = 0; ok && i < temp_wallet_count; i++)
 	{
 		temp_wallets[i].owner_name = readText(file, ok);
 		temp_wallets[i].public_key = readBigValue(file, ok);
@@ -1177,6 +1178,7 @@ bool loadData(string filename, blockchain& chain, wallet wallets[], int wallet_c
 	// Everything was read, so replace the old data
 	freeChain(chain);
 	chain = temp;
+	wallet_count = temp_wallet_count;
 	for (int i = 0; i < wallet_count; i++)
 		wallets[i] = temp_wallets[i];
 	for (int i = 0; i < temp_count; i++)
@@ -1185,12 +1187,11 @@ bool loadData(string filename, blockchain& chain, wallet wallets[], int wallet_c
 	return true;
 }
 
-#include <iostream>
-#include <string>
-#include <ctime>
-using namespace std;
 
-wallet wallets[3];
+wallet wallets[max_wallets];
+int walletCount = 5;    // Starts with three team wallets and two charities, more donor wallets can be created from the menu
+const int first_charity = 3;    // Wallets at position 3 and 4 are charities, all other wallets are donors
+const int charity_count = 2;
 
 int readNumber() {
     int x;
@@ -1212,15 +1213,20 @@ string readName(string question) {
 }
 
 int findWallet(string name) {
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < walletCount; i++)
         if (wallets[i].owner_name == name) return i;
     return -1;
+}
+
+// True if the wallet at this position is a charity
+bool isCharity(int position) {
+    return position >= first_charity && position < first_charity + charity_count;
 }
 
 string nameOf(string address) {
     if (address == coinbase_sender)
         return "Reward";
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < walletCount; i++)
         if (wallets[i].address == address) return wallets[i].owner_name;
     return "Unknown";
 }
@@ -1241,6 +1247,46 @@ long long getBalance(blockchain& chain, string address) {
         }
     return balance;
 }
+
+// walk the chain and add up what a charity received from donors (the mining reward is not a donation)
+long long getDonations(blockchain& chain, string address) {
+    long long total = 0;
+    for (block* b = chain.genesis_block; b != nullptr; b = b->next)
+        for (int i = 0; i < b->transaction_count; i++) {
+            transactions T = b->tx_list[i];
+            if (T.receiver == address && T.sender != coinbase_sender) total += T.amount;
+        }
+    return total;
+}
+
+// Checks every waiting payment before mining: the signature must be valid and the sender must be able to pay
+// Bad payments (for example edited by hand in the saved file) are removed so they never enter a block
+int removeBadWaiting(blockchain& chain, transactions waiting[], int& count) {
+    int removed = 0;
+    long long spent[max_wallets] = {};     // What each wallet already promised in the payments checked so far
+    int i = 0;
+    while (i < count) {
+        int s = find_wallet_position(wallets, walletCount, waiting[i].sender);
+        int r = find_wallet_position(wallets, walletCount, waiting[i].receiver);
+        bool good = (s != -1 && r != -1 && waiting[i].amount > 0 && waiting[i].fee >= 0);
+        if (good)
+            good = verify_transaction(waiting[i], wallets[s].public_key, wallets[s].modulus);
+        if (good)
+            good = (waiting[i].amount + waiting[i].fee + spent[s] <= getBalance(chain, wallets[s].address));
+        if (good) {
+            spent[s] += waiting[i].amount + waiting[i].fee;
+            i++;
+        }
+        else {
+            cout << "Removed payment #" << waiting[i].transaction_id << ": it was changed or the sender cannot pay\n";
+            for (int j = i; j < count - 1; j++)    // Shift the rest one place to the left
+                waiting[j] = waiting[j + 1];
+            count--;
+            removed++;
+        }
+    }
+    return removed;
+}
 struct statistics {
     int blocks = 0;
     int payments = 0;
@@ -1259,8 +1305,19 @@ void showStatistics(statistics s, blockchain& chain,
     if (s.blocks > 0)
         cout << "Average mining time: " << s.seconds / s.blocks << " seconds\n";
 
+    long long donated = 0;
+    int top = first_charity;
+    for (int c = first_charity; c < first_charity + charity_count && c < walletCount; c++) {
+        donated += getDonations(chain, wallets[c].address);
+        if (getDonations(chain, wallets[c].address) > getDonations(chain, wallets[top].address))
+            top = c;
+    }
+    cout << "Total donated: " << donated << endl;
+    if (donated > 0)
+        cout << "Most supported charity: " << wallets[top].owner_name << endl;
+
     int best = 0;
-    for (int i = 1; i < 3; i++)
+    for (int i = 1; i < walletCount; i++)
         if (getBalance(chain, wallets[i].address) >
             getBalance(chain, wallets[best].address))
             best = i;
@@ -1282,7 +1339,10 @@ int main() {
     wallets[0] = create_wallet("Raheel", 41000, 51000);
     wallets[1] = create_wallet("Nouman", 42000, 52000);
     wallets[2] = create_wallet("Manal", 43000, 53000);
+    wallets[3] = create_wallet("Edhi Foundation", 44000, 54000);
+    wallets[4] = create_wallet("Shaukat Khanum", 45000, 55000);
 
+	cout << "\n                 KhairChain                    \n";
     blockchain chain;
     initChain(chain, 3, 50);
     addGenesisToChain(chain);
@@ -1298,7 +1358,7 @@ int main() {
     int recordCount = 0;
 
     while (choice != 0) {
-        cout << "\n1. Send money";
+        cout << "\n1. Donate to a charity";
         cout << "\n2. Show waiting payments";
         cout << "\n3. Show rejected payments";
         cout << "\n4. Mine a block";
@@ -1307,13 +1367,23 @@ int main() {
         cout << "\n7. Transaction history";
         cout << "\n8. Statistics";
         cout << "\n9. Payment status";
+        cout << "\n10. Verify chain";
+        cout << "\n11. Tamper demo";
+        cout << "\n12. Save to file";
+        cout << "\n13. Load from file";
+        cout << "\n14. Create wallet";
+        cout << "\n15. Donation report";
         cout << "\n0. Exit";
         cout << "\nEnter choice: ";
         choice = readNumber();
 
         if (choice == 1) {
+            cout << "Charities: ";
+            for (int c = first_charity; c < first_charity + charity_count && c < walletCount; c++)
+                cout << wallets[c].owner_name << "   ";
+            cout << endl;
             string from = readName("Your name: ");
-            string to = readName("Send to: ");
+            string to = readName("Charity name: ");
             cout << "Amount: ";
             int amount = readNumber();
             cout << "Fee: ";
@@ -1327,6 +1397,10 @@ int main() {
                 reason = "Receiver does not exist";
             else if (s == r)
                 reason = "You cannot send money to yourself";
+            else if (isCharity(s))
+                reason = "A charity cannot donate";
+            else if (!isCharity(r))
+                reason = "You can only donate to a charity";
             else if (amount <= 0)
                 reason = "Amount must be more than 0";
             else if (fee < 0)
@@ -1356,7 +1430,7 @@ int main() {
                 waiting[i].timestamp = time(0);
                 waiting[i].signature = sign_transaction(waiting[i], wallets[s]);
                 count++;
-                cout << "Payment added to waiting list\n";
+                cout << "Donation added to waiting list\n";
                 if (recordCount < 300)
                     records[recordCount++] = { waiting[i].transaction_id, from, to,
                                                amount, fee, "pending", "" };
@@ -1384,6 +1458,7 @@ int main() {
                 cout << i + 1 << ". " << rejected[i] << endl;
         }
         else if (choice == 4) {
+            removeBadWaiting(chain, waiting, count);    // Throw out waiting payments that were edited or cannot be paid
             int m = findWallet(readName("Miner name: "));
             mining_result result;
             if (m == -1)
@@ -1404,7 +1479,7 @@ int main() {
                 cout << "Mining failed\n";
         }
         else if (choice == 5) {
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < walletCount; i++)
                 cout << wallets[i].owner_name << ": "
                 << getBalance(chain, wallets[i].address) << endl;
             printChain(chain);
@@ -1454,6 +1529,68 @@ int main() {
                     cout << "  " << records[i].reason;
                 cout << endl;
             }
+        }
+        else if (choice == 10) {
+            string message;
+            verify_chain(chain.genesis_block, chain.current_difficulty, wallets, walletCount, message);
+            cout << message << endl;
+        }
+        else if (choice == 11)
+            tamper_demo(chain.genesis_block, chain.current_difficulty, wallets, walletCount);
+        else if (choice == 12) {
+            if (saveData("khairchain.txt", chain, wallets, walletCount, waiting, count))
+                cout << "Saved to khairchain.txt\n";
+            else
+                cout << "Could not save the file\n";
+        }
+        else if (choice == 13) {
+            if (loadData("khairchain.txt", chain, wallets, walletCount, waiting, count)) {
+                nextId = 1;   // continue after the biggest id already used
+                for (block* b = chain.genesis_block; b != nullptr; b = b->next)
+                    for (int i = 0; i < b->transaction_count; i++)
+                        if (b->tx_list[i].transaction_id >= nextId)
+                            nextId = b->tx_list[i].transaction_id + 1;
+                for (int i = 0; i < count; i++)
+                    if (waiting[i].transaction_id >= nextId)
+                        nextId = waiting[i].transaction_id + 1;
+                string message;
+                verify_chain(chain.genesis_block, chain.current_difficulty, wallets, walletCount, message);
+                cout << "Loaded. Verification: " << message << endl;
+            }
+        }
+        else if (choice == 14) {
+            if (walletCount == max_wallets)
+                cout << "Wallet limit reached (" << max_wallets << ")\n";
+            else {
+                string name = readName("New wallet name: ");
+                if (findWallet(name) != -1)
+                    cout << "A wallet with this name already exists\n";
+                else {
+                    // Every new wallet starts from different numbers, so its keys are different
+                    wallets[walletCount] = create_wallet(name, 41000 + walletCount * 1000, 51000 + walletCount * 1000);
+                    walletCount++;
+                    cout << "Wallet created for " << name << endl;
+                    cout << "Address: " << wallets[walletCount - 1].address << endl;
+                    cout << "Public key: " << wallets[walletCount - 1].public_key << endl;
+                }
+            }
+        }
+        else if (choice == 15) {
+            // Donation report: for every charity show who donated and how much it received in total
+            long long all_donated = 0;
+            for (int c = first_charity; c < first_charity + charity_count && c < walletCount; c++) {
+                cout << "\n" << wallets[c].owner_name << endl;
+                for (block* b = chain.genesis_block; b != nullptr; b = b->next)
+                    for (int i = 0; i < b->transaction_count; i++) {
+                        transactions T = b->tx_list[i];
+                        if (T.receiver == wallets[c].address && T.sender != coinbase_sender)   // The mining reward is not a donation
+                            cout << "  " << nameOf(T.sender) << " donated " << T.amount
+                            << " (block " << b->index << ")" << endl;
+                    }
+                cout << "  Total received: " << getDonations(chain, wallets[c].address) << endl;
+                all_donated += getDonations(chain, wallets[c].address);
+            }
+            cout << "\nTotal donated to all charities: " << all_donated << endl;
         }
         else if (choice != 0)
             cout << "Wrong choice\n";
