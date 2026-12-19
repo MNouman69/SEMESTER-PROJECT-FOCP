@@ -1367,19 +1367,12 @@ int main() {
         cout << "\n7. Transaction history";
         cout << "\n8. Statistics";
         cout << "\n9. Payment status";
-<<<<<<< HEAD
         cout << "\n10. Verify chain";
         cout << "\n11. Tamper demo";
         cout << "\n12. Save to file";
         cout << "\n13. Load from file";
         cout << "\n14. Create wallet";
         cout << "\n15. Donation report";
-=======
-		cout << "\n10. Verify chain";
-		cout << "\n11. Tamper demo";
-		cout << "\n12. Save to file";
-		cout << "\n13. Load from file";
->>>>>>> e8b0bec1f7c6be16c8c7462b148342e41fbfdcbb
         cout << "\n0. Exit";
         cout << "\nEnter choice: ";
         choice = readNumber();
@@ -1537,7 +1530,6 @@ int main() {
                 cout << endl;
             }
         }
-<<<<<<< HEAD
         else if (choice == 10) {
             string message;
             verify_chain(chain.genesis_block, chain.current_difficulty, wallets, walletCount, message);
@@ -1546,13 +1538,15 @@ int main() {
         else if (choice == 11)
             tamper_demo(chain.genesis_block, chain.current_difficulty, wallets, walletCount);
         else if (choice == 12) {
-            if (saveData("khairchain.txt", chain, wallets, walletCount, waiting, count))
-                cout << "Saved to khairchain.txt\n";
+            string file = readName("File name (for example chain.txt): ");
+            if (saveData(file, chain, wallets, walletCount, waiting, count))
+                cout << "Saved to " << file << endl;
             else
-                cout << "Could not save the file\n";
+                cout << "Could not save\n";
         }
         else if (choice == 13) {
-            if (loadData("khairchain.txt", chain, wallets, walletCount, waiting, count)) {
+            string file = readName("File name to load: ");
+            if (loadData(file, chain, wallets, walletCount, waiting, count)) {
                 nextId = 1;   // continue after the biggest id already used
                 for (block* b = chain.genesis_block; b != nullptr; b = b->next)
                     for (int i = 0; i < b->transaction_count; i++)
@@ -1561,10 +1555,13 @@ int main() {
                 for (int i = 0; i < count; i++)
                     if (waiting[i].transaction_id >= nextId)
                         nextId = waiting[i].transaction_id + 1;
+                recordCount = 0;   // payment status list starts fresh
                 string message;
                 verify_chain(chain.genesis_block, chain.current_difficulty, wallets, walletCount, message);
-                cout << "Loaded. Verification: " << message << endl;
+                cout << "Loaded " << file << ". Verification: " << message << endl;
             }
+            else
+                cout << "Could not load. Nothing was changed.\n";
         }
         else if (choice == 14) {
             if (walletCount == max_wallets)
@@ -1600,39 +1597,6 @@ int main() {
             }
             cout << "\nTotal donated to all charities: " << all_donated << endl;
         }
-=======
-		else if (choice == 10) {
-			string message;
-			verify_chain(chain.genesis_block, chain.current_difficulty, wallets, 3, message);
-			cout << message << endl;
-		}
-		else if (choice == 11)
-			tamper_demo(chain.genesis_block, chain.current_difficulty, wallets, 3);
-		else if (choice == 12) {
-			string file = readName("File name (for example chain.txt): ");
-			if (saveData(file, chain, wallets, 3, waiting, count))
-				cout << "Saved to " << file << endl;
-			else
-				cout << "Could not save\n";
-				}
-		else if (choice == 13) {
-					string file = readName("File name to load: ");
-					if (loadData(file, chain, wallets, 3, waiting, count)) {
-						cout << "Loaded " << file << ". Use option 10 to verify it.\n";
-						// continue payment numbers after the highest loaded id
-						for (block* b = chain.genesis_block; b != nullptr; b = b->next)
-							for (int i = 0; i < b->transaction_count; i++)
-								if (b->tx_list[i].transaction_id >= nextId)
-									nextId = b->tx_list[i].transaction_id + 1;
-						for (int i = 0; i < count; i++)
-							if (waiting[i].transaction_id >= nextId)
-								nextId = waiting[i].transaction_id + 1;
-						recordCount = 0;   // payment status list starts fresh
-					}
-					else
-						cout << "Could not load. Nothing was changed.\n";
-						}
->>>>>>> e8b0bec1f7c6be16c8c7462b148342e41fbfdcbb
         else if (choice != 0)
             cout << "Wrong choice\n";
     }
